@@ -1,0 +1,14 @@
+import { LinkCard } from '../components/LinkCard.tsx';
+import { Page } from '../components/Page.tsx';
+
+export function AdminPage() {
+  return (
+    <Page title="Verwaltung" back={{ to: '/konto', label: 'Mein Konto' }}>
+      <div className="flex flex-col gap-3">
+        <LinkCard to="/verwaltung/benutzer" title="Benutzer">
+          Konten anlegen, sperren und Startpasswörter vergeben
+        </LinkCard>
+      </div>
+    </Page>
+  );
+}

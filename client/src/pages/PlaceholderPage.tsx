@@ -1,4 +1,5 @@
 import { EmptyState } from '../components/EmptyState.tsx';
+import { Page } from '../components/Page.tsx';
 
 interface PlaceholderPageProps {
   title: string;
@@ -8,10 +9,8 @@ interface PlaceholderPageProps {
 
 export function PlaceholderPage({ title, message, text }: PlaceholderPageProps) {
   return (
-    <section className="mx-auto max-w-2xl px-seite pt-[max(26px,env(safe-area-inset-top))] pb-7">
-      <title>{`${title} · Mundwerk`}</title>
-      <h1 className="mb-4 text-[28px] leading-tight">{title}</h1>
+    <Page title={title}>
       <EmptyState title={message}>{text}</EmptyState>
-    </section>
+    </Page>
   );
 }

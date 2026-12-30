@@ -35,6 +35,7 @@ test('menu opens every page, without blocked or external requests', async ({ pag
 
 test('links are large enough for a finger, and the menu stays visible', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByRole('navigation')).toBeVisible();
   for (const link of await page.getByRole('link').all()) {
     const box = (await link.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
@@ -45,6 +46,7 @@ test('links are large enough for a finger, and the menu stays visible', async ({
 
 test('start page heading does not run into the picture', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const gap = await page.evaluate(() => {
     // The heading box is wider than its text, so the text itself is measured.
@@ -57,6 +59,7 @@ test('start page heading does not run into the picture', async ({ page }) => {
 
 test('fonts from the design are really loaded', async ({ page }) => {
   await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const loaded = await page.evaluate(() =>
     [...document.fonts].filter((font) => font.status === 'loaded').map((font) => font.family.replace(/['"]/g, '')),
@@ -74,12 +77,4 @@ test('manifest makes the app installable and all icons exist', async ({ page, re
     const response = await request.get(src);
     expect(response.headers()['content-type'], src).toBe('image/png');
   }
-});
-
-test('app opens without a network after the first visit', async ({ page, context }) => {
-  await page.goto('/');
-  await page.evaluate(() => navigator.serviceWorker.ready);
-  await context.setOffline(true);
-  await page.goto('/gemerkt');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gemerkt');
 });

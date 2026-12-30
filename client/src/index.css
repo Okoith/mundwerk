@@ -45,6 +45,17 @@
   }
 }
 
+/* Only shows up when loading takes long enough to wonder. */
+@utility appear-late {
+  animation: appear 0.2s 0.8s both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Side padding that also clears the notch when the phone is held sideways. */
 @utility px-seite {
   padding-left: max(20px, env(safe-area-inset-left));
