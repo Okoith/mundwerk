@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sprachtest">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#4F5A2E">
+<title>Mundwerk Sprachtest</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#F4ECDD;color:#3B2F25;font:17px/1.5 Nunito,"Trebuchet MS",sans-serif}
+header{background:#4F5A2E;color:#FBF7EF;padding:22px 20px}
+main{max-width:640px;margin:auto;padding:20px}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.15;margin:0}
+h1{font-size:30px}h2{font-size:22px;margin:30px 0 10px}
+p{margin:6px 0}
+.card{background:#FFFBF3;border-radius:18px;padding:16px;box-shadow:0 2px 0 #DCCBAA}
+button{font:inherit;font-weight:700;min-height:52px;padding:0 20px;border:0;border-radius:16px;background:#4F5A2E;color:#FBF7EF}
+#mic{width:100%;min-height:68px;font-size:20px;background:#E0832F;color:#2B2018;margin:16px 0}
+#mic.on{background:#A8321E;color:#fff}
+button:focus-visible,textarea:focus-visible{outline:3px solid #A8541A;outline-offset:2px}
+#text{min-height:120px;white-space:pre-wrap;overflow-wrap:anywhere}
+#text i{color:#6B5B49}
+textarea{width:100%;min-height:120px;font:inherit;color:inherit;background:#FFFBF3;border:2px solid #B9A581;border-radius:16px;padding:14px}
+#status{font-weight:700;min-height:26px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<header><h1>Mundwerk Sprachtest</h1><p id="env"></p></header>
+<main>
+<p>Lies den Text in normalem Tempo vor. Die Seite zählt danach, wie viele Wörter richtig angekommen sind.</p>
+<div class="card" id="soll">Du nimmst ein Kilo Kartoffeln und kochst sie mit Schale etwa zwanzig Minuten. Dann pellen und in Scheiben schneiden, solange sie noch warm sind. Eine Zwiebel ganz fein würfeln. Jetzt kommen 250 Milliliter heiße Brühe, 60 Milliliter Essig und 20 Gramm Senf darüber. Eine halbe Stunde ziehen lassen und zum Schluss Öl und Schnittlauch dazugeben.</div>
+
+<h2>Test 1: Spracherkennung im Browser</h2>
+<button id="mic">Aufnahme starten</button>
+<p id="status" role="status"></p>
+<div class="card" id="text"></div>
+<p id="score1"></p>
+
+<h2>Test 2: Diktat der Tastatur</h2>
+<p>Tippe ins Feld, dann auf das Mikrofon der Handytastatur, und lies denselben Text vor.</p>
+<textarea id="dikt" aria-label="Diktat der Tastatur"></textarea>
+<p id="score2"></p>
+
+<h2>Ergebnis</h2>
+<button id="copy">Bericht kopieren</button>
+<div class="card" style="margin-top:12px"><pre id="report"></pre></div>
+<p style="font-size:15px">Diese Seite speichert und verschickt nichts. Die Spracherkennung selbst kann den Ton je nach Handy an Apple oder Google übertragen.</p>
+</main>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const mode = installed ? 'als App vom Home-Bildschirm' : 'im Browser';
+$('env').textContent = 'Gestartet ' + mode + (SR ? '' : '. Keine Spracherkennung vorhanden.');
+
+let rec = null, active = false, done = '', session = '', interim = '';
+let t0 = 0, first = null, restarts = 0, fails = 0, watchdog = 0, log = [];
+const sec = () => ((performance.now() - t0) / 1000).toFixed(1);
+const note = (m) => { log.push(sec() + ' s  ' + m); report(); };
+
+const NUM = { null: '0', ein: '1', eine: '1', eins: '1', zwanzig: '20', sechzig: '60', zweihundertfünfzig: '250', kg: 'kilo', kilogramm: 'kilo', ml: 'milliliter', g: 'gramm', '½': 'halbe' };
+const words = (s) => (s.toLowerCase().replace(/(\d)([a-zäöü])/g, '$1 $2').match(/[\p{L}\d½]+/gu) || []).map((w) => Object.hasOwn(NUM, w) ? NUM[w] : w);
+// Word error rate via edit distance, reported as percentage of correct words.
+function score(text) {
+  const a = words($('soll').textContent), b = words(text);
+  if (!b.length) return null;
+  let row = b.map((_, j) => j + 1); row.unshift(0);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return Math.max(0, Math.round(100 * (1 - row[b.length] / a.length)));
+}
+const full = () => (done + ' ' + session).trim();
+const line = (s) => s === null ? 'nicht getestet' : s + ' % der Wörter richtig';
+
+function show() {
+  $('text').textContent = full() + ' ';
+  const i = document.createElement('i'); i.textContent = interim; $('text').append(i);
+}
+function report() {
+  const s1 = score(full()), s2 = score($('dikt').value);
+  $('score1').textContent = active || s1 === null ? '' : line(s1);
+  $('score2').textContent = s2 === null ? '' : line(s2);
+  $('report').textContent = [
+    'Gestartet: ' + mode,
+    'Gerät: ' + navigator.userAgent,
+    'Spracherkennung vorhanden: ' + (SR ? 'ja' : 'nein'),
+    'Test 1 Browser: ' + line(s1),
+    'Erster Text nach: ' + (first === null ? 'keiner' : first + ' s'),
+    'Automatische Neustarts: ' + restarts,
+    'Test 2 Tastatur: ' + line(s2),
+    '', 'Erkannt (Browser): ' + full(), 'Erkannt (Tastatur): ' + $('dikt').value,
+    '', 'Ablauf:', ...log].join('\n');
+}
+function begin() {
+  rec = new SR();
+  rec.lang = 'de-DE'; rec.continuous = true; rec.interimResults = true;
+  rec.onstart = () => { note('Erkennung gestartet'); };
+  rec.onaudiostart = () => note('Mikrofon aktiv');
+  rec.onspeechstart = () => note('Sprache erkannt');
+  rec.onresult = (e) => {
+    clearTimeout(watchdog); fails = 0;
+    if (first === null) { first = sec(); note('Erster Text'); }
+    const parts = []; interim = '';
+    for (let k = 0; k < e.results.length; k++) {
+      const t = e.results[k][0].transcript.trim();
+      if (!t) continue;
+      if (!e.results[k].isFinal) { interim += t + ' '; continue; }
+      // Some Android versions repeat the whole text in every final result.
+      if (parts.length && t.startsWith(parts[parts.length - 1])) parts[parts.length - 1] = t; else parts.push(t);
+    }
+    session = parts.join(' ');
+    $('status').textContent = 'Ich höre zu';
+    show();
+  };
+  rec.onerror = (e) => {
+    note('Fehler: ' + e.error);
+    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(e.error)) {
+      stop('Abgebrochen: ' + e.error + (e.error === 'not-allowed' ? '. Bitte das Mikrofon erlauben.' : ''));
+    }
+  };
+  rec.onend = () => {
+    done = (full() + ' ' + interim).trim(); session = ''; interim = ''; show();
+    if (!active) { note('Beendet'); return; }
+    // Phones end recognition after a pause, so keep going until the user stops.
+    if (++fails > 5) { stop('Die Erkennung bricht immer wieder ab.'); return; }
+    restarts++; note('Von selbst beendet, Neustart');
+    setTimeout(() => { if (active) begin(); }, 250);
+  };
+  try { rec.start(); } catch (x) { note('Startfehler: ' + x.message); stop('Start nicht möglich.'); }
+}
+function stop(msg) {
+  active = false; clearTimeout(watchdog);
+  $('mic').textContent = 'Aufnahme starten'; $('mic').classList.remove('on');
+  $('status').textContent = msg || 'Fertig';
+  try { rec.stop(); } catch (x) {}
+  report();
+}
+$('mic').onclick = () => {
+  if (active) { stop(); return; }
+  done = session = interim = ''; first = null; restarts = fails = 0; log = []; t0 = performance.now();
+  active = true; show();
+  $('mic').textContent = 'Aufnahme beenden'; $('mic').classList.add('on');
+  $('status').textContent = 'Startet, bitte vorlesen';
+  watchdog = setTimeout(() => { note('Nach 10 s kein Text'); $('status').textContent = 'Seit 10 Sekunden kommt kein Text an.'; }, 10000);
+  begin();
+};
+$('dikt').oninput = report;
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('report').textContent); $('copy').textContent = 'Kopiert'; }
+  catch (x) { getSelection().selectAllChildren($('report')); $('copy').textContent = 'Text ist markiert, bitte kopieren'; }
+  setTimeout(() => { $('copy').textContent = 'Bericht kopieren'; }, 2500);
+};
+if (!SR) { $('mic').disabled = true; $('mic').textContent = 'Hier nicht verfügbar'; }
+report();
+}
+</script>
+</body>
+</html>
