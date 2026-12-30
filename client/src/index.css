@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+@import './fonts.css';
+
+/* Values from design/README.md. Tailwind's own colours are switched off, so nothing
+   outside the design can slip in. */
+@theme {
+  --color-*: initial;
+  --color-beige: #f4ecdd;
+  --color-creme: #fffbf3;
+  --color-oliv: #4f5a2e;
+  --color-oliv-dunkel: #3e4822;
+  --color-salbei: #dde0bf;
+  --color-kuerbis: #e0832f;
+  --color-kuerbis-hell: #f3c48f;
+  --color-espresso: #2b2018;
+  --color-braun: #3b2f25;
+  --color-braun-leise: #6b5b49;
+  --color-linie: #e9dcc2;
+  --color-kante: #dccbaa;
+  --color-rot: #a03a12;
+
+  --font-sans: 'Nunito', 'Trebuchet MS', sans-serif;
+  --font-serif: 'Young Serif', Georgia, serif;
+
+  --radius-karte: 22px;
+  --radius-knopf: 16px;
+  --shadow-karte: 0 2px 0 var(--color-kante);
+}
+
+@layer base {
+  body {
+    @apply bg-beige font-sans text-base text-braun;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Young Serif has a single weight, a bold heading would be faked by the browser. */
+  h1,
+  h2 {
+    @apply font-serif font-normal;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-kuerbis);
+    outline-offset: 2px;
+  }
+}
+
+/* Side padding that also clears the notch when the phone is held sideways. */
+@utility px-seite {
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
