@@ -38,6 +38,13 @@ export function fromBase(stored: Amount, enteredUnit: Unit): Amount {
   return { amount, unit: enteredUnit };
 }
 
+/** Small amounts such as yeast or spices need the digit, large ones have to be easy to weigh. */
+function roundBase(value: number): number {
+  if (value >= 20) return Math.round(value / 5) * 5;
+  if (value >= 10) return Math.round(value);
+  return Math.max(Math.round(value * 10) / 10, 0.1);
+}
+
 /**
  * Converts to other portions. The own portions of a recipe keep exactly what was
  * entered, everything else is rounded so that it can be weighed.
@@ -49,7 +56,7 @@ export function scale(entered: Amount, basePortions: number, portions: number): 
   const large = LARGE[base.unit];
   // Pieces can be halved, so they keep two digits. Nothing ever becomes zero.
   if (!large) return { amount: Math.max(round(value, 2), 0.01), unit: base.unit };
-  const rounded = value >= 20 ? Math.round(value / 5) * 5 : Math.max(Math.round(value), 1);
+  const rounded = roundBase(value);
   return rounded >= 1000 ? { amount: rounded / 1000, unit: large } : { amount: rounded, unit: base.unit };
 }
 
@@ -63,6 +70,16 @@ export function formatAmount({ amount, unit }: Amount): string {
   return `${amountText(amount)} ${(amount > 1 && PLURALS[unit]) || unit}`;
 }
 
+// Only fractions that are exact as a decimal number. A phone may replace "1/2" by "½".
+const FRACTIONS: Record<string, number> = { '1/2': 0.5, '1/4': 0.25, '3/4': 0.75, '½': 0.5, '¼': 0.25, '¾': 0.75 };
+
+/** "3/4", "1 1/2" or "1½". Without the space "11/2" could mean two things, so it is none. */
+function parseFraction(input: string): number | undefined {
+  const match = /^(?:(\d+)\s+)?(\d\/\d)$|^(\d+)?\s*([½¼¾])$/.exec(input.replace(/\s*[/\u2044]\s*/, '/'));
+  const fraction = match && FRACTIONS[match[2] ?? match[4]!];
+  return fraction ? Number(match[1] ?? match[3] ?? 0) + fraction : undefined;
+}
+
 /** Reads what someone typed. Throws with a message for that person. */
 export function parseAmount(text: string): number | null {
   const input = text.trim();
@@ -70,6 +87,11 @@ export function parseAmount(text: string): number | null {
   // "1.500" is 1500 to one person and 1.5 to the next. Being wrong here ruins the dish.
   if (/^[1-9]\d{0,2}\.\d{3}$/.test(input)) {
     throw new Error(`Bei „${input}“ ist unklar, was gemeint ist. Schreib ${input.replace('.', '')} oder ${amountText(Number(input))}.`);
+  }
+  const fraction = parseFraction(input);
+  if (fraction !== undefined) return checkAmount(fraction);
+  if (/[/\u2044]/.test(input)) {
+    throw new Error(`„${input}“ geht nicht als Menge. Brüche gehen mit 1/2, 1/4 und 3/4, zum Beispiel 1 1/2.`);
   }
   if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(input)) throw new Error(`„${input}“ ist keine Zahl. Schreib zum Beispiel 250 oder 1,5.`);
   return checkAmount(Number(input.replace(',', '.')));
