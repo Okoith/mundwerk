@@ -42,7 +42,7 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
   (klein geschrieben, zum Vergleichen auch mit Umlauten), `password_hash`, `is_admin`,
   `must_change_password`, `active`, `created_at`
 - **sessions**: `token_hash`, `user_id`, `expires_at`, `created_at`
-- **recipes**: `id`, `title`, `origin`, `minutes`, `base_portions`, `author_id`,
+- **recipes**: `id`, `title`, `description`, `minutes`, `base_portions`, `author_id`,
   `variant_of`, `cover_image_id`, `illustration_id`, `created_at`, `updated_at`,
   `deleted_at`
 - **ingredients**: `id`, `recipe_id`, `position`, `amount`, `unit`,
@@ -61,13 +61,15 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **ai_usage**: `id`, `user_id`, `kind`, `tokens_in`, `tokens_out`,
   `audio_seconds`, `created_at`
-- **recipe_search**: FTS5 über Titel, Herkunft, Zutaten, Kategorien, Name des Autors, in
+- **recipe_search**: FTS5 über Titel, Beschreibung, Zutaten, Kategorien, Name des Autors, in
   Dreiergruppen von Buchstaben (`trigram`), damit Wortteile gefunden werden
 
 Hinweise:
 
-- `origin` ist freier Text wie „Oma". Angezeigt wird „Von {origin}", sonst der
-  Name des Autors. Beim eigenen Rezept ohne Herkunft steht „Von dir".
+- Angezeigt wird immer der Name des Erstellers, beim eigenen Rezept „Von dir".
+- `description` ist freier Text, optional, mehrzeilig, höchstens 500 Zeichen. Von wem ein
+  Rezept ursprünglich ist, steht bei Bedarf dort. Das frühere Feld `origin` wurde als
+  „Von Oma" hineinübernommen.
 - `amount` darf leer sein. Dann zeigt die App „etwas".
 - Gelöschte Rezepte bleiben 30 Tage wiederherstellbar durch den Admin, danach
   verschwinden sie endgültig.
@@ -110,7 +112,9 @@ Nicht im Mockup: Offene Entwürfe des Nutzers stehen über der Rezeptliste, mit
 Status („wird aufgeschrieben", „bereit zum Prüfen", „hat nicht geklappt").
 
 ### Suche
-Treffer beim Tippen, in Gericht, Zutat, Kategorie, Herkunft und Autor.
+Treffer beim Tippen, in Gericht, Beschreibung, Zutat, Kategorie und Autor. Unter dem
+Suchfeld stehen dieselben Kategorien wie auf der Startseite, mehrere wählbar, mit und ohne
+Text. Ein Tipp auf eine Kategorie im Rezept öffnet die Suche damit.
 
 - Groß- und Kleinschreibung und Umlaute sind egal: „Käse", „kase" und „kaese" finden dasselbe.
 - Wortteile zählen: „Kuchen" findet „Käsekuchen". Ein oder zwei Buchstaben zählen nur am
@@ -128,11 +132,29 @@ Titelbild, Portionsregler (1 bis 20), Zutaten ohne Kästchen, Einkaufslisten-Kno
 Kochmodus-Knopf, Schritte. Ein Schrittfoto steht **über** dem Text. Unten
 „Rezept bearbeiten" oder „Eigene Variante anlegen", je nach Rechten.
 
+Unter Titel und Ersteller steht die Beschreibung, wenn es eine gibt.
+
+Unter jedem Schritt stehen die darin genannten Zutaten, passend zu den Portionen, und die
+Zeiten aus dem Text:
+
+- Reine Worterkennung in `shared/step-details.ts` und `shared/durations.ts`, damit der
+  Kochmodus sie mitnutzt. Nichts davon wird gespeichert.
+- Einzahl, Mehrzahl und Synonyme kommen aus `daten/zutaten.csv`. Es zählen nur ganze Wörter,
+  „Lauch" steckt also nicht in „Schnittlauch". Im Zweifel erscheint nichts.
+- Kommt eine Zutat in mehreren Schritten oder doppelt in der Zutatenliste vor, steht nur ihr
+  Name da, weil die Aufteilung unbekannt ist.
+- Später kann Claude (Stufe 1.7) die Zutaten genauer zuordnen. Das Ergebnis tritt dann an die
+  Stelle von `StepDetails`, die Anzeige bleibt gleich.
+
 ### Editor (`07`, `08`, `09`)
 **Ein** Editor für vier Fälle: eingesprochen, von Hand neu, bearbeiten, Variante.
 
 - Pflicht ist nur der Name.
-- „Von wem ist das Rezept?" füllt `origin`. Das Feld fehlt im Mockup.
+- Der Name ist ein mitwachsendes Feld ohne Zeilenumbrüche. Darunter steht die optionale
+  Beschreibung. Beides fehlt so im Mockup.
+- Die Leiste mit Abbrechen und Speichern verschwindet, solange die Bildschirmtastatur offen
+  ist. Fehlermeldungen, „Zurückholen" und Rückfragen bleiben sichtbar. Am Computer bleibt die
+  Leiste immer.
 - Titelbild und ein Foto je Schritt, jeweils hochladen, ersetzen, entfernen. Aus der Kamera
   oder der Mediathek. Android hat dafür zwei Knöpfe, weil Chrome dort sonst keine Kamera
   anbietet, das iPhone fragt selbst.
@@ -143,7 +165,7 @@ Kochmodus-Knopf, Schritte. Ein Schrittfoto steht **über** dem Text. Unten
 - Kategorien: Mehrfachauswahl, neue über „+ Eigene". Gibt es den Namen schon,
   wird die vorhandene gewählt. Die fünf Kategorien aus dem Mockup stehen immer als
   Vorschlag da. Was kein Rezept mehr nutzt, verschwindet sonst aus der Auswahl.
-- Grenzen: Name 120 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
+- Grenzen: Name 120 Zeichen, Beschreibung 500 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
   24 Zeichen. Alle stehen in `shared/recipe.ts`.
 - Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Name als freier Text.
 - Ab zwei Buchstaben erscheinen bis zu fünf Vorschläge aus `daten/zutaten.csv`. Zuerst, was so
@@ -268,7 +290,7 @@ Claude über die Anthropic-API, nur vom Server aus, Antwort nach festem JSON-Sch
 Aktuelle Parameter und Modellnamen vor dem Bauen in der offiziellen Dokumentation
 nachschlagen. Das Modell steht in einer Umgebungsvariable.
 
-Ergebnis: Titel, Herkunft, Dauer, Portionen, Kategorien, Zutaten, Schritte (je mit
+Ergebnis: Titel, Beschreibung, Dauer, Portionen, Kategorien, Zutaten, Schritte (je mit
 Originalwortlaut) und Rückfragen.
 
 Regeln für den Prompt:
