@@ -60,6 +60,8 @@ Bei zweien gelten beide zugleich, dann die aus nginx entfernen:
 curl -sI https://mundwerk.okoith.de/ | grep -i content-security-policy
 ```
 
+Danach den ersten Admin anlegen, siehe nächster Abschnitt.
+
 Nächtliches Backup um 3:40 Uhr einschalten:
 
 ```bash
@@ -74,6 +76,25 @@ systemctl start mundwerk-backup.service && journalctl -u mundwerk-backup.service
 
 Eine `.env` ist nur nötig, wenn Zielordner oder Aufbewahrung der Backups anders sein
 sollen. Die Vorlage ist `.env.example`.
+
+## Ersten Admin anlegen
+
+Die App startet auch ohne Admin und zeigt dann nur die Login-Seite. Bei laufender App:
+
+```bash
+cd /opt/mundwerk && docker compose exec app node server/src/admin-cli.ts
+```
+
+Das Skript fragt nach dem Namen und zeigt ein Startpasswort, genau einmal. Damit unter
+`https://mundwerk.okoith.de` anmelden und ein eigenes Passwort festlegen. Alle weiteren
+Konten legst du in der App an: runder Knopf oben rechts, „Verwaltung", „Benutzer".
+
+**Admin ausgesperrt?** Derselbe Befehl mit dem Namen des vorhandenen Admins gibt ihm ein
+neues Startpasswort, beendet seine Anmeldungen und hebt eine Sperre auf. Rezepte und
+andere Konten bleiben unverändert.
+
+Gibt es schon einen Admin, legt das Skript keinen weiteren an. Bei einem unbekannten Namen
+nennt es die vorhandenen und ändert nichts.
 
 ## Automatische Aktualisierung
 
@@ -209,6 +230,9 @@ Das Skript prüft das Backup, fragt nach, hält die App an, tauscht die Daten un
 sie wieder. Der bisherige Stand geht nicht verloren, er liegt danach in
 `/opt/mundwerk/data/vor-restore-…`. Diesen Ordner löschst du selbst, wenn alles stimmt.
 
+Konten, Passwörter und Sperren sind danach ebenfalls auf dem Stand des Backups. Wer seitdem
+gesperrt wurde, ist wieder frei.
+
 ## Wenn etwas nicht geht
 
 Zustand und Protokoll ansehen:
@@ -222,7 +246,8 @@ cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
 | Hinweisseite mit Status 503 | Die App antwortet nicht. Protokoll ansehen, dann `docker compose up -d --wait`. |
 | `bind source path does not exist` | Der Datenordner fehlt, siehe Erstinstallation. |
 | `SQLITE_CANTOPEN` oder `EACCES` | Der Datenordner gehört dem falschen Benutzer: `chown -R 1000:1000 /opt/mundwerk/data` |
-| Die App öffnet sich, obwohl der Server steht | So gewollt. Die Oberfläche ist auf dem Handy gespeichert. |
+| „Gerade keine Verbindung" in der App | Handy ohne Internet oder App gestoppt. Die Oberfläche selbst ist auf dem Handy gespeichert. |
+| „Diese Anfrage kam nicht aus Mundwerk" beim Anmelden | Die Adresse passt nicht zu `PUBLIC_ORIGIN` in `docker-compose.yml`. |
 
 App anhalten und wieder starten:
 
