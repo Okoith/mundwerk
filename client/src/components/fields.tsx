@@ -5,7 +5,7 @@ interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   hint?: string;
 }
 
-const inputLook =
+export const inputLook =
   'h-13 w-full rounded-knopf border-[1.5px] border-braun-leise bg-creme px-3.5 text-base text-braun';
 
 function Frame({ id, label, hint, children }: { id: string; label: string; hint?: string; children: ReactNode }) {
@@ -24,11 +24,16 @@ function Frame({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-export function TextField({ label, hint, ...props }: FieldProps) {
+export function TextField({ label, hint, className = '', ...props }: FieldProps) {
   const id = useId();
   return (
     <Frame id={id} label={label} hint={hint}>
-      <input id={id} className={inputLook} aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
+      <input
+        id={id}
+        className={`${inputLook} ${className}`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        {...props}
+      />
     </Frame>
   );
 }

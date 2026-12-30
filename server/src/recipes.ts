@@ -1,0 +1,245 @@
+import { randomUUID } from 'node:crypto';
+import type { Database } from 'better-sqlite3';
+import { type Unit, fromBase, toBase } from '../../shared/amounts.ts';
+import {
+  type Recipe,
+  type RecipeContent,
+  type RecipeSummary,
+  TRASH_DAYS,
+  type TrashedRecipe,
+  sameContent,
+  textKey,
+} from '../../shared/recipe.ts';
+import { HttpError } from './errors.ts';
+import type { User } from './users.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+interface RecipeRow {
+  id: string;
+  title: string;
+  origin: string;
+  minutes: number | null;
+  base_portions: number;
+  author_id: string;
+  author_name: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+const SELECT = 'SELECT recipes.*, users.name AS author_name FROM recipes JOIN users ON users.id = recipes.author_id';
+
+const summarize = (row: RecipeRow): RecipeSummary => ({
+  id: row.id,
+  title: row.title,
+  origin: row.origin,
+  minutes: row.minutes,
+  author: { id: row.author_id, name: row.author_name },
+});
+
+const mayEdit = (user: User, row: RecipeRow) => user.is_admin === 1 || row.author_id === user.id;
+
+const notFound = () => new HttpError(404, 'Dieses Rezept gibt es nicht mehr.', { code: 'recipe_gone' });
+
+/** Someone else was faster. Carries their version, so the client can show or compare it. */
+export class ConflictError extends HttpError {
+  readonly current: Recipe;
+
+  constructor(current: Recipe) {
+    super(409, 'Dieses Rezept wurde inzwischen geändert.', { code: 'recipe_conflict' });
+    this.current = current;
+  }
+}
+
+export class Recipes {
+  readonly #db: Database;
+  readonly #now: () => number;
+
+  constructor(db: Database, now: () => number) {
+    this.#db = db;
+    this.#now = now;
+  }
+
+  list(): RecipeSummary[] {
+    return this.#db
+      .prepare<[], RecipeRow>(`${SELECT} WHERE deleted_at IS NULL ORDER BY recipes.created_at DESC, recipes.id`)
+      .all()
+      .map(summarize);
+  }
+
+  get(id: string, user: User): Recipe {
+    const row = this.#row(id);
+    if (!row || row.deleted_at) throw notFound();
+    return this.#describe(row, user);
+  }
+
+  tags(): string[] {
+    const collator = new Intl.Collator('de');
+    return this.#db
+      .prepare<[], string>(
+        `SELECT name FROM tags WHERE id IN (
+           SELECT tag_id FROM recipe_tags JOIN recipes ON recipes.id = recipe_id WHERE deleted_at IS NULL
+         )`,
+      )
+      .pluck()
+      .all()
+      .sort(collator.compare);
+  }
+
+  /**
+   * Creates or changes a recipe. The id comes from the client, so sending the same
+   * recipe twice cannot create two. `baseVersion` is the updated_at the changes are
+   * based on, and null for a new recipe.
+   */
+  save(id: string, baseVersion: string | null, content: RecipeContent, user: User): Recipe {
+    return this.#db.transaction(() => {
+      const row = this.#row(id);
+      if (row ? row.deleted_at : baseVersion !== null) throw notFound();
+      if (row) {
+        if (!mayEdit(user, row)) throw new HttpError(403, 'Dieses Rezept kannst du nicht ändern, es ist nicht deins.');
+        const current = this.#describe(row, user);
+        // The answer to an earlier attempt got lost, but it had worked.
+        if (sameContent(current, content)) return current;
+        if (row.updated_at !== baseVersion) throw new ConflictError(current);
+      }
+
+      // Two changes within a millisecond still need different versions.
+      const time = Math.max(this.#now(), row ? Date.parse(row.updated_at) + 1 : 0);
+      const now = new Date(time).toISOString();
+      const values = [content.title, content.origin, content.minutes, content.basePortions, now];
+      if (row) {
+        this.#db
+          .prepare('UPDATE recipes SET title = ?, origin = ?, minutes = ?, base_portions = ?, updated_at = ? WHERE id = ?')
+          .run(...values, id);
+      } else {
+        this.#db
+          .prepare(
+            `INSERT INTO recipes (title, origin, minutes, base_portions, updated_at, id, author_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(...values, id, user.id, now);
+      }
+      this.#replaceParts(id, content);
+      return this.#describe(this.#row(id)!, user);
+    })();
+  }
+
+  /** Moves a recipe to the trash. */
+  remove(id: string, user: User): void {
+    const row = this.#row(id);
+    if (!row || row.deleted_at) throw notFound();
+    if (!mayEdit(user, row)) throw new HttpError(403, 'Dieses Rezept kannst du nicht löschen, es ist nicht deins.');
+    this.#db.prepare('UPDATE recipes SET deleted_at = ? WHERE id = ?').run(this.#iso(0), id);
+  }
+
+  trash(): TrashedRecipe[] {
+    return this.#db
+      .prepare<[string], RecipeRow>(`${SELECT} WHERE deleted_at > ? ORDER BY deleted_at DESC, recipes.id`)
+      .all(this.#trashLimit())
+      .map((row) => ({
+        ...summarize(row),
+        daysLeft: Math.ceil((Date.parse(row.deleted_at!) + TRASH_DAYS * DAY - this.#now()) / DAY),
+      }));
+  }
+
+  restore(id: string): void {
+    // Time may be up although the cleanup has not come by yet.
+    const { changes } = this.#db
+      .prepare('UPDATE recipes SET deleted_at = NULL WHERE id = ? AND deleted_at > ?')
+      .run(id, this.#trashLimit());
+    if (changes === 0) throw new HttpError(404, 'Dieses Rezept liegt nicht mehr im Papierkorb.');
+  }
+
+  /** Removes for good what has been in the trash for 30 days. Returns how many. */
+  purge(): number {
+    return this.#db.transaction(() => {
+      const { changes } = this.#db.prepare('DELETE FROM recipes WHERE deleted_at <= ?').run(this.#trashLimit());
+      if (changes > 0) this.#removeUnusedTags();
+      return changes;
+    })();
+  }
+
+  #row(id: string): RecipeRow | undefined {
+    return this.#db.prepare<[string], RecipeRow>(`${SELECT} WHERE recipes.id = ?`).get(id);
+  }
+
+  #describe(row: RecipeRow, user: User): Recipe {
+    return {
+      ...summarize(row),
+      basePortions: row.base_portions,
+      updatedAt: row.updated_at,
+      canEdit: mayEdit(user, row),
+      tags: this.#db
+        .prepare<[string], string>(
+          'SELECT name FROM tags JOIN recipe_tags ON tag_id = tags.id WHERE recipe_id = ? ORDER BY name_key',
+        )
+        .pluck()
+        .all(row.id),
+      ingredients: this.#db
+        .prepare<[string], { amount: number | null; unit: Unit; entered_unit: Unit; name: string }>(
+          'SELECT amount, unit, entered_unit, name FROM ingredients WHERE recipe_id = ? ORDER BY position',
+        )
+        .all(row.id)
+        .map(({ amount, unit, entered_unit, name }) => ({ ...fromBase({ amount, unit }, entered_unit), name })),
+      steps: this.#db
+        .prepare<[string], { text: string }>('SELECT text FROM steps WHERE recipe_id = ? ORDER BY position')
+        .all(row.id),
+    };
+  }
+
+  #replaceParts(id: string, { ingredients, steps, tags }: RecipeContent): void {
+    for (const table of ['ingredients', 'steps', 'recipe_tags']) {
+      this.#db.prepare(`DELETE FROM ${table} WHERE recipe_id = ?`).run(id);
+    }
+    const addIngredient = this.#db.prepare(
+      'INSERT INTO ingredients (id, recipe_id, position, amount, unit, entered_unit, name) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    ingredients.forEach((ingredient, position) => {
+      const { amount, unit } = toBase(ingredient);
+      addIngredient.run(randomUUID(), id, position, amount, unit, ingredient.unit, ingredient.name);
+    });
+    const addStep = this.#db.prepare('INSERT INTO steps (id, recipe_id, position, text) VALUES (?, ?, ?, ?)');
+    steps.forEach(({ text }, position) => addStep.run(randomUUID(), id, position, text));
+    for (const name of tags) {
+      // An existing category keeps the spelling it was created with.
+      this.#db
+        .prepare('INSERT INTO tags (id, name, name_key) VALUES (?, ?, ?) ON CONFLICT (name_key) DO NOTHING')
+        .run(randomUUID(), name, textKey(name));
+      this.#db
+        .prepare('INSERT INTO recipe_tags (recipe_id, tag_id) SELECT ?, id FROM tags WHERE name_key = ?')
+        .run(id, textKey(name));
+    }
+    this.#removeUnusedTags();
+  }
+
+  /** A misspelled category disappears once no recipe uses it, the trash included. */
+  #removeUnusedTags(): void {
+    this.#db.prepare('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM recipe_tags)').run();
+  }
+
+  #trashLimit(): string {
+    return this.#iso(-TRASH_DAYS * DAY);
+  }
+
+  #iso(offset: number): string {
+    return new Date(this.#now() + offset).toISOString();
+  }
+}
+
+/** Empties the trash now and then every hour, however long the server keeps running. */
+export function startTrashCleanup(db: Database, now: () => number = Date.now): () => void {
+  const recipes = new Recipes(db, now);
+  const run = () => {
+    try {
+      const count = recipes.purge();
+      if (count > 0) console.log(`Recipes removed for good: ${count}`);
+    } catch (error) {
+      // Tried again in an hour. No reason to take the app down.
+      console.error('Emptying the trash failed:', error);
+    }
+  };
+  run();
+  const timer = setInterval(run, 60 * 60 * 1000);
+  timer.unref();
+  return () => clearInterval(timer);
+}

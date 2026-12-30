@@ -11,5 +11,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "test", "../e2e", "../scripts/*.ts", "../playwright.config.ts"]
+  "include": ["src", "test", "../shared", "../e2e", "../scripts/*.ts", "../playwright.config.ts"]
 }

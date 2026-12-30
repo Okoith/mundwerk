@@ -5,6 +5,7 @@
 !.npmrc
 !client
 !server
+!shared
 client/dist
 server/test
 **/node_modules

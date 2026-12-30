@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
+import { textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 
 export interface User {
@@ -13,8 +14,6 @@ export interface User {
 }
 
 const MAX_NAME_LENGTH = 40;
-
-export const nameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 export function cleanName(input: unknown): string {
   const name = typeof input === 'string' ? input.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
@@ -47,7 +46,7 @@ export class Users {
   }
 
   byName(name: string): User | undefined {
-    return this.#db.prepare<[string], User>('SELECT * FROM users WHERE name_key = ?').get(nameKey(name));
+    return this.#db.prepare<[string], User>('SELECT * FROM users WHERE name_key = ?').get(textKey(name));
   }
 
   /** Throws if someone else already has this name. */
@@ -66,13 +65,13 @@ export class Users {
         `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
          VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
       )
-      .run(id, name, nameKey(name), startPasswordHash, isAdmin ? 1 : 0, new Date().toISOString());
+      .run(id, name, textKey(name), startPasswordHash, isAdmin ? 1 : 0, new Date().toISOString());
     return this.byId(id)!;
   }
 
   rename(id: string, name: string): void {
     this.requireFreeName(name, id);
-    this.#db.prepare('UPDATE users SET name = ?, name_key = ? WHERE id = ?').run(name, nameKey(name), id);
+    this.#db.prepare('UPDATE users SET name = ?, name_key = ? WHERE id = ?').run(name, textKey(name), id);
   }
 
   setAdmin(id: string, isAdmin: boolean): void {

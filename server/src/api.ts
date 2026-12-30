@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
+import { InputError, parseRecipe, textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import {
   MAX_PASSWORD_LENGTH,
@@ -9,9 +10,10 @@ import {
   hashPassword,
   verifyPassword,
 } from './passwords.ts';
+import { Recipes } from './recipes.ts';
 import { Sessions } from './sessions.ts';
 import { LoginThrottle } from './throttle.ts';
-import { type User, Users, cleanName, nameKey } from './users.ts';
+import { type User, Users, cleanName } from './users.ts';
 
 export interface ApiOptions {
   db: Database;
@@ -50,6 +52,7 @@ function readNewPassword(input: unknown): string {
 export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
   const users = new Users(db);
   const sessions = new Sessions(db, now);
+  const recipes = new Recipes(db, now);
   const throttle = new LoginThrottle(now);
   const api = Router();
 
@@ -63,6 +66,8 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
 
   // Before the session check, so that a route without "await" checks the rights and
   // acts on them in one go. Two admins can then never remove each other at once.
+  // A recipe at all its limits has about 150,000 characters of up to three bytes.
+  api.use('/recipes', express.json({ limit: '600kb' }));
   api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
     req.body ??= {};
     next();
@@ -78,7 +83,7 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
     const found = users.byName(name);
     // The same work for an unknown name, otherwise the response time would tell.
     const matches = await throttle.guard(
-      nameKey(name),
+      textKey(name),
       req.ip ?? '',
       async () => (await verifyPassword(password, found?.password_hash ?? UNKNOWN_USER_HASH)) && Boolean(found),
     );
@@ -126,7 +131,7 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
       const current = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
       if (!current) throw new HttpError(400, 'Gib auch dein bisheriges Passwort ein.');
       const matches = await throttle.guard(
-        nameKey(user.name),
+        textKey(user.name),
         req.ip ?? '',
         async () => current.length <= MAX_PASSWORD_LENGTH && verifyPassword(current, user.password_hash),
       );
@@ -150,7 +155,13 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
     next();
   });
 
-  api.use('/admin', createAdminApi(users, sessions));
+  api.use('/recipes', createRecipeApi(recipes));
+
+  api.get('/tags', (_req, res) => {
+    res.json(recipes.tags());
+  });
+
+  api.use('/admin', createAdminApi(users, sessions, recipes));
 
   api.use(() => {
     throw new HttpError(404, 'Das gibt es hier nicht.');
@@ -158,7 +169,43 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
   return api;
 }
 
-function createAdminApi(users: Users, sessions: Sessions): Router {
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+function createRecipeApi(recipes: Recipes): Router {
+  const router = Router();
+
+  router.get('/', (_req, res) => {
+    res.json(recipes.list());
+  });
+
+  router.get('/:id', (req, res) => {
+    res.json(recipes.get(req.params.id, currentUser(res)));
+  });
+
+  // Creates and changes. A repeated request has the same effect as a single one.
+  router.put('/:id', (req, res) => {
+    const { id } = req.params;
+    const { baseVersion = null, recipe } = req.body as { baseVersion?: unknown; recipe?: unknown };
+    if (!UUID.test(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
+      throw new HttpError(400, 'Das Rezept kam unvollständig an. Versuch es noch einmal.');
+    }
+    try {
+      res.json(recipes.save(id, baseVersion, parseRecipe(recipe), currentUser(res)));
+    } catch (error) {
+      if (error instanceof InputError) throw new HttpError(400, error.message);
+      throw error;
+    }
+  });
+
+  router.delete('/:id', (req, res) => {
+    recipes.remove(req.params.id, currentUser(res));
+    res.status(204).end();
+  });
+
+  return router;
+}
+
+function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes): Router {
   const admin = Router();
 
   const requireAdmin = (user: User | undefined) => {
@@ -219,6 +266,15 @@ function createAdminApi(users: Users, sessions: Sessions): Router {
     requireAdmin(sessions.resume(req, res));
     users.setPassword(user.id, hash, { isStartPassword: true });
     res.json({ user: describeUser(findUser(user.id)), startPassword });
+  });
+
+  admin.get('/trash', (_req, res) => {
+    res.json(recipes.trash());
+  });
+
+  admin.post('/trash/:id/restore', (req, res) => {
+    recipes.restore(req.params.id);
+    res.status(204).end();
   });
 
   return admin;

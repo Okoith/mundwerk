@@ -1,0 +1,387 @@
+import { type ReactNode, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Link, useNavigate } from 'react-router';
+import { type InputError, LIMITS, type Recipe, type RecipeContent, sameContent } from '../../../shared/recipe.ts';
+import { ApiError, request } from '../api.ts';
+import { Button } from '../components/Button.tsx';
+import { FormError, TextField } from '../components/fields.tsx';
+import { PortionStepper, portionsText } from '../components/PortionStepper.tsx';
+import { useToast } from '../components/Toast.tsx';
+import { useAction } from '../useAction.ts';
+import type { Draft, DraftStore } from './draft.ts';
+import { type Form, type IngredientRow, type StepRow, newIngredient, newKey, newStep, readForm, sameForm } from './form.ts';
+import { IngredientRows } from './IngredientRows.tsx';
+import { StepRows } from './StepRows.tsx';
+import { TagPicker } from './TagPicker.tsx';
+
+interface EditorProps {
+  title: string;
+  hint: string;
+  /** What the fields start with, and what "unchanged" means. */
+  start: Pick<Draft, 'id' | 'baseVersion' | 'form'>;
+  store: DraftStore;
+  /** Where cancelling leads to. */
+  exit: string;
+  savedText: string;
+  discardText: string;
+  canDelete?: boolean;
+}
+
+type Question =
+  | { kind: 'discard' | 'delete' | 'gone' }
+  /** Someone else saved in the meantime. */
+  | { kind: 'conflict'; current: Recipe };
+
+type Removed =
+  | { list: 'ingredients'; label: string; index: number; row: IngredientRow }
+  | { list: 'steps'; label: string; index: number; row: StepRow };
+
+/**
+ * The one editor for every way to a recipe. It knows nothing about where the content
+ * comes from: that is up to "start" and "store".
+ */
+export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false }: EditorProps) {
+  const [restored] = useState(() => store.load());
+  // Outside of React's state, because saving must see the very last keystroke.
+  const draft = useRef<Draft>(restored ?? { ...start, sent: [] });
+  const [form, setForm] = useState(draft.current.form);
+  const [notice, setNotice] = useState(restored ? 'Deine Eingaben vom letzten Mal sind noch da.' : '');
+  const [stored, setStored] = useState(true);
+  const [question, setQuestion] = useState<Question>();
+  const [wrongField, setWrongField] = useState('');
+  const [removed, setRemoved] = useState<Removed>();
+  const { busy, error, setError, run } = useAction();
+  const content = useRef<HTMLElement>(null);
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  const isDirty = () => !sameForm(draft.current.form, start.form);
+
+  function keep(part: Partial<Draft>) {
+    draft.current = { ...draft.current, ...part };
+    setStored(store.save(draft.current));
+  }
+
+  function change(part: Partial<Form>) {
+    const next = { ...draft.current.form, ...part };
+    setForm(next);
+    setWrongField('');
+    setError('');
+    keep({ form: next });
+    // Typed and taken back again. Nothing is left that would be worth keeping.
+    if (!isDirty() && draft.current.sent.length === 0) store.clear();
+  }
+
+  function leave(to: string, message?: string) {
+    store.clear();
+    void navigate(to, { replace: true });
+    if (message) toast(message);
+  }
+
+  function focusField(field: string) {
+    const box = content.current?.querySelector(`[data-field="${field}"]`);
+    const target = box?.matches('input') ? box : box?.querySelector('input, textarea');
+    (target as HTMLElement | null | undefined)?.focus();
+    box?.scrollIntoView({ block: 'center' });
+  }
+
+  function save() {
+    setQuestion(undefined);
+    setWrongField('');
+    let recipe: RecipeContent;
+    try {
+      recipe = readForm(draft.current.form);
+    } catch (reason) {
+      const { field, message } = reason as InputError;
+      setError(message);
+      setWrongField(field);
+      focusField(field);
+      return;
+    }
+    void run(async () => {
+      try {
+        const earlier = draft.current.sent;
+        // Noted before sending: the app may be closed before the answer arrives.
+        keep({ sent: [...earlier, recipe].slice(-5) });
+        const put = () =>
+          request<Recipe>('PUT', `/recipes/${draft.current.id}`, { baseVersion: draft.current.baseVersion, recipe });
+        let saved: Recipe;
+        try {
+          saved = await put();
+        } catch (reason) {
+          if (!(reason instanceof ApiError) || reason.code !== 'recipe_conflict') throw reason;
+          const current = reason.current as Recipe;
+          if (!earlier.some((attempt) => sameContent(attempt, current))) {
+            setQuestion({ kind: 'conflict', current });
+            return;
+          }
+          // The "other" change is the own one from an attempt whose answer got lost.
+          keep({ baseVersion: current.updatedAt });
+          saved = await put();
+        }
+        leave(`/rezepte/${saved.id}`, savedText);
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.code === 'recipe_gone') setQuestion({ kind: 'gone' });
+        else throw reason;
+      }
+    });
+  }
+
+  function remove() {
+    setQuestion(undefined);
+    void run(async () => {
+      try {
+        await request('DELETE', `/recipes/${draft.current.id}`);
+      } catch (reason) {
+        // Already deleted, by someone else or by an attempt whose answer got lost.
+        if (!(reason instanceof ApiError) || reason.code !== 'recipe_gone') throw reason;
+      }
+      leave('/', 'Rezept gelöscht. Ein Admin kann es 30 Tage lang zurückholen.');
+    });
+  }
+
+  function add(list: 'ingredients' | 'steps') {
+    const count = draft.current.form[list].length;
+    flushSync(() => {
+      setRemoved(undefined);
+      if (list === 'steps') change({ steps: [...draft.current.form.steps, newStep()] });
+      else change({ ingredients: [...draft.current.form.ingredients, newIngredient()] });
+    });
+    // Within the tap, otherwise the iPhone does not open its keyboard.
+    focusField(`${list === 'steps' ? 'step' : 'ingredient'}-${count}`);
+  }
+
+  function undoRemoval() {
+    if (!removed) return;
+    if (removed.list === 'steps') change({ steps: draft.current.form.steps.toSpliced(removed.index, 0, removed.row) });
+    else change({ ingredients: draft.current.form.ingredients.toSpliced(removed.index, 0, removed.row) });
+    setRemoved(undefined);
+  }
+
+  return (
+    <>
+      <title>{`${title} · Mundwerk`}</title>
+      {/* What is typed while saving would be lost, so nothing can be typed. */}
+      <main ref={content} inert={busy} className="relative min-h-0 flex-1 scroll-py-4 overflow-y-auto">
+        <div className="mx-auto max-w-2xl px-seite pt-[max(26px,env(safe-area-inset-top))] pb-7">
+          <h1 className="text-[31px] leading-[1.1]">{title}</h1>
+          <p className="mt-2 mb-4.5 text-braun-leise">{hint}</p>
+          {notice && (
+            <p role="status" className="mb-4.5 rounded-knopf bg-salbei px-4 py-3 text-oliv-dunkel">
+              {notice}
+            </p>
+          )}
+          {!stored && (
+            <p role="alert" className="mb-4.5 rounded-knopf bg-kuerbis-hell px-4 py-3 font-bold text-espresso">
+              Dein Handy merkt sich gerade nichts. Speichere, bevor du die App schließt.
+            </p>
+          )}
+
+          <div className="flex flex-col gap-4">
+            <TextField
+              label="Name"
+              data-field="title"
+              aria-invalid={wrongField === 'title'}
+              autoComplete="off"
+              maxLength={LIMITS.title}
+              placeholder="Wie heißt das Gericht?"
+              className="font-serif text-xl placeholder:text-braun-leise aria-invalid:border-rot"
+              value={form.title}
+              onChange={(event) => change({ title: event.target.value })}
+            />
+            <TextField
+              label="Von wem ist das Rezept?"
+              hint="Leer lassen, wenn es von dir ist."
+              data-field="origin"
+              autoComplete="off"
+              autoCapitalize="words"
+              maxLength={LIMITS.origin}
+              placeholder="z. B. Oma"
+              className="placeholder:text-braun-leise"
+              value={form.origin}
+              onChange={(event) => change({ origin: event.target.value })}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <TextField
+                label="Dauer in Minuten"
+                data-field="minutes"
+                aria-invalid={wrongField === 'minutes'}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={5}
+                placeholder="z. B. 30"
+                className="placeholder:text-braun-leise aria-invalid:border-rot"
+                value={form.minutes}
+                onChange={(event) => change({ minutes: event.target.value })}
+              />
+              <div role="group" aria-labelledby="portionen">
+                <p id="portionen" className="mb-1.5 text-[15px] font-bold">
+                  Portionen
+                </p>
+                <PortionStepper className="h-13 justify-between" value={form.portions} onChange={(portions) => change({ portions })}>
+                  <span className="text-xl">{form.portions}</span>
+                </PortionStepper>
+              </div>
+            </div>
+            <TagPicker selected={form.tags} onChange={(tags) => change({ tags })} />
+          </div>
+
+          <h2 className="mt-7 mb-2.5 text-[22px]">Zutaten für {portionsText(form.portions)}</h2>
+          <IngredientRows
+            rows={form.ingredients}
+            onChange={(ingredients) => change({ ingredients })}
+            onRemove={(index) => {
+              const row = form.ingredients[index]!;
+              change({ ingredients: form.ingredients.toSpliced(index, 1) });
+              setRemoved(row.amount || row.name ? { list: 'ingredients', label: `Zutat ${index + 1}`, index, row } : undefined);
+            }}
+          />
+          {form.ingredients.length < LIMITS.ingredients && <AddButton onClick={() => add('ingredients')}>+ Zutat</AddButton>}
+
+          <h2 className="mt-7 mb-1 text-[22px]">Schritte</h2>
+          <p className="mb-3.5 text-[15px] text-braun-leise">Am Punktegriff ziehen oder mit den Pfeilen verschieben.</p>
+          <StepRows
+            rows={form.steps}
+            onChange={(steps) => change({ steps })}
+            onRemove={(index) => {
+              const row = form.steps[index]!;
+              change({ steps: form.steps.toSpliced(index, 1) });
+              setRemoved(row.text ? { list: 'steps', label: `Schritt ${index + 1}`, index, row } : undefined);
+            }}
+          />
+          {form.steps.length < LIMITS.steps && <AddButton onClick={() => add('steps')}>+ Schritt</AddButton>}
+
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => setQuestion({ kind: 'delete' })}
+              className="mt-4.5 min-h-12.5 w-full cursor-pointer font-bold text-rot underline"
+            >
+              Rezept löschen
+            </button>
+          )}
+        </div>
+      </main>
+
+      {question ? (
+        <QuestionBar text={questionText(question, discardText)} onStay={() => setQuestion(undefined)}>
+          {question.kind === 'discard' && <AnswerButton onClick={() => leave(exit)}>Verwerfen</AnswerButton>}
+          {question.kind === 'delete' && <AnswerButton onClick={remove}>Löschen</AnswerButton>}
+          {question.kind === 'gone' && (
+            <AnswerButton
+              onClick={() => {
+                keep({ id: newKey(), baseVersion: null, sent: [] });
+                save();
+              }}
+            >
+              Als neues Rezept speichern
+            </AnswerButton>
+          )}
+          {question.kind === 'conflict' && (
+            <>
+              <Link
+                to={`/rezepte/${question.current.id}`}
+                className="flex min-h-12.5 items-center justify-center rounded-knopf border-2 border-espresso px-4 text-center font-extrabold"
+              >
+                Andere Fassung ansehen
+              </Link>
+              <AnswerButton
+                onClick={() => {
+                  keep({ baseVersion: question.current.updatedAt });
+                  save();
+                }}
+              >
+                Durch meine Fassung ersetzen
+              </AnswerButton>
+            </>
+          )}
+        </QuestionBar>
+      ) : (
+        <div className="flex-none bg-creme shadow-[0_-2px_0_var(--color-linie)]">
+          <div className="mx-auto max-w-2xl px-seite pt-3 pb-[max(12px,env(safe-area-inset-bottom))] [@container(max-height:360px)]:py-1.5">
+            <div className="mb-2 empty:hidden">{error && <FormError message={error} />}</div>
+            {removed && (
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <span role="status">{removed.label} entfernt.</span>
+                <button type="button" onClick={undoRemoval} className="min-h-11 cursor-pointer px-2 font-extrabold text-oliv underline">
+                  Zurückholen
+                </button>
+              </div>
+            )}
+            <div className="flex gap-2.5">
+              <Button
+                look="secondary"
+                className="w-auto! flex-none font-extrabold!"
+                disabled={busy}
+                onClick={() => (isDirty() ? setQuestion({ kind: 'discard' }) : leave(exit))}
+              >
+                Abbrechen
+              </Button>
+              <Button className="min-w-0 flex-1 text-[17px]" disabled={busy} onClick={save}>
+                {busy ? 'Einen Moment …' : 'Speichern'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function questionText(question: Question, discardText: string): string {
+  switch (question.kind) {
+    case 'discard':
+      return discardText;
+    case 'delete':
+      return 'Rezept für alle löschen?';
+    case 'gone':
+      return 'Dieses Rezept wurde inzwischen gelöscht. Deine Eingaben sind noch da.';
+    case 'conflict':
+      return 'Jemand hat dieses Rezept inzwischen geändert. Es wurde nichts überschrieben, und deine Eingaben sind noch da.';
+  }
+}
+
+function AddButton({ onClick, children }: { onClick(): void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="mt-3 min-h-12.5 w-full cursor-pointer rounded-knopf border-2 border-dashed border-oliv font-extrabold text-oliv"
+    >
+      {children}
+    </button>
+  );
+}
+
+function AnswerButton({ onClick, children }: { onClick(): void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="min-h-12.5 cursor-pointer rounded-knopf border-2 border-espresso px-4 font-extrabold"
+    >
+      {children}
+    </button>
+  );
+}
+
+function QuestionBar({ text, onStay, children }: { text: string; onStay(): void; children: ReactNode }) {
+  return (
+    <div role="alertdialog" aria-label="Rückfrage" className="max-h-full flex-none overflow-y-auto bg-kuerbis-hell text-espresso">
+      <div className="mx-auto max-w-2xl px-seite pt-4 pb-[max(18px,env(safe-area-inset-bottom))]">
+        <p className="mb-3 font-extrabold">{text}</p>
+        <div className="flex flex-wrap gap-2.5 *:flex-auto">
+          <button
+            type="button"
+            autoFocus
+            onClick={onStay}
+            className="min-h-12.5 cursor-pointer rounded-knopf bg-oliv px-4 font-extrabold text-creme"
+          >
+            Weiter bearbeiten
+          </button>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

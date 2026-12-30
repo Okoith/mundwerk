@@ -45,9 +45,11 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **recipes**: `id`, `title`, `origin`, `minutes`, `base_portions`, `author_id`,
   `variant_of`, `cover_image_id`, `illustration_id`, `created_at`, `updated_at`,
   `deleted_at`
-- **ingredients**: `id`, `recipe_id`, `position`, `amount`, `unit`, `name`
+- **ingredients**: `id`, `recipe_id`, `position`, `amount`, `unit`,
+  `entered_unit` (Einheit wie eingegeben, nur für die Anzeige), `name`
 - **steps**: `id`, `recipe_id`, `position`, `text`, `image_id`
-- **tags**: `id`, `name` (eindeutig, Groß- und Kleinschreibung egal)
+- **tags**: `id`, `name` (eindeutig, Groß- und Kleinschreibung egal), `name_key` (wie
+  bei users)
 - **recipe_tags**: `recipe_id`, `tag_id`
 - **images**: `id`, `file`, `kind` (`photo` oder `illustration`), `owner_id`, `created_at`
 - **favorites**: `user_id`, `recipe_id`
@@ -79,7 +81,11 @@ Hinweise:
 - Umrechnung: `Menge × gewählte Portionen ÷ base_portions`. Bei den
   ursprünglichen Portionen erscheint die Menge genau wie eingegeben. Umgerechnete
   `g` und `ml` werden gerundet: ab 20 auf 5er-Schritte, darunter ganzzahlig.
-- Anzeige mit deutschem Komma.
+- Andere Einheiten werden auf zwei Nachkommastellen gerundet. Nichts wird zu 0.
+- Bei `Stück` steht nur die Zahl, also „4 Eier" wie im Mockup.
+- Anzeige mit deutschem Komma. Die Eingabe nimmt Komma und Punkt an. Bei „1.500" fragt
+  die App nach, weil 1500 oder 1,5 gemeint sein kann.
+- Gerechnet und gerundet wird nur in `shared/amounts.ts`, für Server und Oberfläche.
 
 ## 3. Bildschirme
 
@@ -105,9 +111,13 @@ Kochmodus-Knopf, Schritte. Ein Schrittfoto steht **über** dem Text. Unten
 **Ein** Editor für vier Fälle: eingesprochen, von Hand neu, bearbeiten, Variante.
 
 - Pflicht ist nur der Name.
+- „Von wem ist das Rezept?" füllt `origin`. Das Feld fehlt im Mockup.
 - Titelbild und ein Foto je Schritt, jeweils hochladen, ersetzen, entfernen.
 - Kategorien: Mehrfachauswahl, neue über „+ Eigene". Gibt es den Namen schon,
-  wird die vorhandene gewählt.
+  wird die vorhandene gewählt. Die fünf Kategorien aus dem Mockup stehen immer als
+  Vorschlag da. Was kein Rezept mehr nutzt, verschwindet sonst aus der Auswahl.
+- Grenzen: Name 120 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
+  24 Zeichen. Alle stehen in `shared/recipe.ts`.
 - Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Name als freier Text.
 - Schritte: hinzufügen, löschen, verschieben per Ziehen am Griff **und** per Pfeil.
 - Rückfrage vor dem Verwerfen von Änderungen und vor dem Löschen.

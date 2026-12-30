@@ -2,6 +2,7 @@ import path from 'node:path';
 import express, { type ErrorRequestHandler } from 'express';
 import { type ApiOptions, createApi } from './api.ts';
 import { HttpError } from './errors.ts';
+import { ConflictError } from './recipes.ts';
 import { securityHeaders } from './security.ts';
 
 interface AppOptions extends ApiOptions {
@@ -60,7 +61,12 @@ export function createApp({ clientDir, ...apiOptions }: AppOptions) {
     if (res.headersSent) return next(error);
     if (error instanceof HttpError) {
       if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
-      res.status(error.status).json({ error: error.message, code: error.code });
+      const current = error instanceof ConflictError ? error.current : undefined;
+      res.status(error.status).json({ error: error.message, code: error.code, current });
+      return;
+    }
+    if (error.status === 413) {
+      res.status(413).json({ error: 'Das ist zu viel Text auf einmal. Kürz es bitte etwas.' });
       return;
     }
     const status = error.status >= 400 && error.status < 500 ? error.status : 500;

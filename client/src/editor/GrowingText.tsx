@@ -1,0 +1,22 @@
+import type { TextareaHTMLAttributes } from 'react';
+
+interface GrowingTextProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  value: string;
+}
+
+/** A text field that is as tall as its text. An invisible copy of the text gives the height. */
+export function GrowingText({ value, className = '', ...props }: GrowingTextProps) {
+  return (
+    <div className={`grid min-w-0 ${className}`}>
+      <div aria-hidden="true" className="invisible col-start-1 row-start-1 px-1 py-[11px] leading-[1.4] whitespace-pre-wrap wrap-anywhere">
+        {value || props.placeholder}{' '}
+      </div>
+      <textarea
+        rows={1}
+        value={value}
+        className="col-start-1 row-start-1 block w-full min-w-0 resize-none overflow-hidden rounded-[10px] bg-transparent px-1 py-[11px] leading-[1.4] wrap-anywhere placeholder:text-braun-leise"
+        {...props}
+      />
+    </div>
+  );
+}
