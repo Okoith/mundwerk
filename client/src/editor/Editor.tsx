@@ -4,9 +4,10 @@ import { Link, useNavigate } from 'react-router';
 import { type InputError, LIMITS, type Recipe, type RecipeContent, sameContent } from '../../../shared/recipe.ts';
 import { ApiError, request } from '../api.ts';
 import { Button } from '../components/Button.tsx';
-import { FormError, TextField } from '../components/fields.tsx';
+import { FormError, TextArea, TextField } from '../components/fields.tsx';
 import { PortionStepper, portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useKeyboardOpen } from '../keyboard.ts';
 import { useAction } from '../useAction.ts';
 import type { Draft, DraftStore } from './draft.ts';
 import {
@@ -71,6 +72,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   const [wrongField, setWrongField] = useState('');
   const [removed, setRemoved] = useState<Removed>();
   const { busy, error, setError, run } = useAction();
+  const isKeyboardOpen = useKeyboardOpen();
   const content = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
@@ -149,7 +151,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
 
   function focusField(field: string) {
     const box = content.current?.querySelector(`[data-field="${field}"]`);
-    const target = box?.matches('input') ? box : box?.querySelector('input, textarea');
+    const target = box?.matches('input, textarea') ? box : box?.querySelector('input, textarea');
     (target as HTMLElement | null | undefined)?.focus();
     box?.scrollIntoView({ block: 'center' });
   }
@@ -265,28 +267,29 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                 onRemove={() => removePhoto(COVER)}
               />
             </div>
-            <TextField
+            <TextArea
               label="Name"
+              singleLine
               data-field="title"
               aria-invalid={wrongField === 'title'}
               autoComplete="off"
+              enterKeyHint="done"
               maxLength={LIMITS.title}
               placeholder="Wie heißt das Gericht?"
-              className="font-serif text-xl placeholder:text-braun-leise aria-invalid:border-rot"
+              className="font-serif text-xl aria-invalid:border-rot"
               value={form.title}
-              onChange={(event) => change({ title: event.target.value })}
+              onChange={(title) => change({ title })}
             />
-            <TextField
-              label="Von wem ist das Rezept?"
-              hint="Leer lassen, wenn es von dir ist."
-              data-field="origin"
-              autoComplete="off"
-              autoCapitalize="words"
-              maxLength={LIMITS.origin}
-              placeholder="z. B. Oma"
-              className="placeholder:text-braun-leise"
-              value={form.origin}
-              onChange={(event) => change({ origin: event.target.value })}
+            <TextArea
+              label="Beschreibung"
+              hint={`Wenn du magst, höchstens ${LIMITS.description} Zeichen.`}
+              data-field="description"
+              aria-invalid={wrongField === 'description'}
+              maxLength={LIMITS.description}
+              placeholder="z. B. Das gab es sonntags bei Oma."
+              className="aria-invalid:border-rot"
+              value={form.description}
+              onChange={(description) => change({ description })}
             />
             <div className="grid grid-cols-2 gap-3">
               <TextField
@@ -387,35 +390,44 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
           )}
         </QuestionBar>
       ) : (
-        <div className="flex-none bg-creme shadow-[0_-2px_0_var(--color-linie)]">
-          <div className="mx-auto max-w-2xl px-seite pt-3 pb-[max(12px,env(safe-area-inset-bottom))] [@container(max-height:360px)]:py-1.5">
-            <div className="mb-2 empty:hidden">{error && <FormError message={error} />}</div>
-            {removed && (
-              <div className="mb-1 flex items-center justify-between gap-3">
-                <span role="status">{removed.label} entfernt.</span>
-                <button type="button" onClick={undoRemoval} className="min-h-11 cursor-pointer px-2 font-extrabold text-oliv underline">
-                  Zurückholen
-                </button>
-              </div>
-            )}
-            <div className="flex gap-2.5">
-              <Button
-                look="secondary"
-                className="w-auto! flex-none font-extrabold!"
-                disabled={busy}
-                onClick={() => {
-                  setWaiting(false);
-                  if (isDirty()) setQuestion({ kind: 'discard' });
-                  else leave(exit);
-                }}
-              >
-                Abbrechen
-              </Button>
-              <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
-                {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
-              </Button>
+        <div className="flex-none bg-creme shadow-[0_-2px_0_var(--color-linie)] empty:hidden">
+          {/* The keyboard leaves little space. The buttons can wait, messages cannot. */}
+          {(!isKeyboardOpen || error || removed || waiting) && (
+            <div
+              className={`mx-auto max-w-2xl px-seite ${isKeyboardOpen ? 'py-1.5' : 'pt-3 pb-[max(12px,env(safe-area-inset-bottom))] [@container(max-height:360px)]:py-1.5'}`}
+            >
+              <div className={`empty:hidden ${isKeyboardOpen ? '' : 'mb-2'}`}>{error && <FormError message={error} />}</div>
+              {removed && (
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <span role="status">{removed.label} entfernt.</span>
+                  <button type="button" onClick={undoRemoval} className="min-h-11 cursor-pointer px-2 font-extrabold text-oliv underline">
+                    Zurückholen
+                  </button>
+                </div>
+              )}
+              {isKeyboardOpen ? (
+                waiting && <p role="status">Wartet auf Fotos …</p>
+              ) : (
+                <div className="flex gap-2.5">
+                  <Button
+                    look="secondary"
+                    className="w-auto! flex-none font-extrabold!"
+                    disabled={busy}
+                    onClick={() => {
+                      setWaiting(false);
+                      if (isDirty()) setQuestion({ kind: 'discard' });
+                      else leave(exit);
+                    }}
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
+                    {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
+                  </Button>
+                </div>
+              )}
             </div>
-          </div>
+          )}
         </div>
       )}
     </>

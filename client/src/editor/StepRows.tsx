@@ -4,7 +4,7 @@ import { LIMITS } from '../../../shared/recipe.ts';
 import { CrossIcon, DownIcon, GripIcon, UpIcon } from '../components/icons.tsx';
 import { startDragSort } from './dragSort.ts';
 import type { StepRow } from './form.ts';
-import { GrowingText } from './GrowingText.tsx';
+import { GrowingText } from '../components/GrowingText.tsx';
 import { PhotoView, PickButtons } from './PhotoField.tsx';
 import type { Uploads } from './usePhotoUploads.ts';
 
