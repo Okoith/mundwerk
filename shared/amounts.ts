@@ -1,0 +1,83 @@
+// The only place that calculates and rounds amounts. Used by server and client.
+
+export const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Prise', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung'] as const;
+export type Unit = (typeof UNITS)[number];
+
+export const MAX_AMOUNT = 100_000;
+
+export interface Amount {
+  /** In the unit as entered. Empty means "etwas". */
+  amount: number | null;
+  unit: Unit;
+}
+
+const BASE: Partial<Record<Unit, Unit>> = { kg: 'g', l: 'ml' };
+const LARGE: Partial<Record<Unit, Unit>> = { g: 'kg', ml: 'l' };
+const PLURALS: Partial<Record<Unit, string>> = {
+  Prise: 'Prisen',
+  Zehe: 'Zehen',
+  Scheibe: 'Scheiben',
+  Dose: 'Dosen',
+  Packung: 'Packungen',
+};
+
+const round = (value: number, digits: number) => Number(value.toFixed(digits));
+
+export const isUnit = (value: unknown): value is Unit => UNITS.includes(value as Unit);
+
+/** Stored form: weights in g, volumes in ml. */
+export function toBase({ amount, unit }: Amount): Amount {
+  const base = BASE[unit];
+  // Rounding removes what the multiplication adds: 1.005 * 1000 is 1004.9999999999999.
+  return base ? { amount: amount === null ? null : round(amount * 1000, 3), unit: base } : { amount, unit };
+}
+
+/** The way back from the stored form to the unit as entered. */
+export function fromBase(stored: Amount, enteredUnit: Unit): Amount {
+  const amount = BASE[enteredUnit] && stored.amount !== null ? round(stored.amount / 1000, 6) : stored.amount;
+  return { amount, unit: enteredUnit };
+}
+
+/**
+ * Converts to other portions. The own portions of a recipe keep exactly what was
+ * entered, everything else is rounded so that it can be weighed.
+ */
+export function scale(entered: Amount, basePortions: number, portions: number): Amount {
+  if (entered.amount === null || portions === basePortions) return entered;
+  const base = toBase(entered);
+  const value = (base.amount! * portions) / basePortions;
+  const large = LARGE[base.unit];
+  // Pieces can be halved, so they keep two digits. Nothing ever becomes zero.
+  if (!large) return { amount: Math.max(round(value, 2), 0.01), unit: base.unit };
+  const rounded = value >= 20 ? Math.round(value / 5) * 5 : Math.max(Math.round(value), 1);
+  return rounded >= 1000 ? { amount: rounded / 1000, unit: large } : { amount: rounded, unit: base.unit };
+}
+
+/** As text with a German comma, the way it goes into an input field. */
+export const amountText = (amount: number | null): string => (amount === null ? '' : String(amount).replace('.', ','));
+
+export function formatAmount({ amount, unit }: Amount): string {
+  if (amount === null) return 'etwas';
+  // "4 Eier" as in the design, not "4 Stück Eier".
+  if (unit === 'Stück') return amountText(amount);
+  return `${amountText(amount)} ${(amount > 1 && PLURALS[unit]) || unit}`;
+}
+
+/** Reads what someone typed. Throws with a message for that person. */
+export function parseAmount(text: string): number | null {
+  const input = text.trim();
+  if (!input) return null;
+  // "1.500" is 1500 to one person and 1.5 to the next. Being wrong here ruins the dish.
+  if (/^[1-9]\d{0,2}\.\d{3}$/.test(input)) {
+    throw new Error(`Bei „${input}“ ist unklar, was gemeint ist. Schreib ${input.replace('.', '')} oder ${amountText(Number(input))}.`);
+  }
+  if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(input)) throw new Error(`„${input}“ ist keine Zahl. Schreib zum Beispiel 250 oder 1,5.`);
+  return checkAmount(Number(input.replace(',', '.')));
+}
+
+export function checkAmount(amount: number): number {
+  if (!(amount > 0)) throw new Error('Eine Menge muss größer als 0 sein. Lass sie leer, wenn sie offen ist.');
+  if (amount > MAX_AMOUNT) throw new Error(`Eine Menge ist zu groß. Höchstens ${MAX_AMOUNT} geht.`);
+  if (round(amount, 3) !== amount) throw new Error('Eine Menge hat zu viele Nachkommastellen. Höchstens drei gehen.');
+  return amount;
+}
