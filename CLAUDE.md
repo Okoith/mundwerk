@@ -33,8 +33,10 @@ ohne Rückfrage übernommen.
 
 ## Arbeitsweise
 
-- **Ein Teilschritt pro Sitzung** (Spec, Abschnitt 7). Nicht vorgreifen.
-- Zu Beginn sagen, welcher Teilschritt dran ist und was am Ende gehen soll.
+- **Nur die Stufen, die der Auftrag nennt** (Spec, Abschnitt 7). Nennt er mehrere, kommen
+  sie in einen Pull Request, mit eigenen Commits je Teil. Sonst ein Teilschritt pro
+  Sitzung. Nicht vorgreifen.
+- Zu Beginn sagen, welche Stufe dran ist und was am Ende gehen soll.
 - Bei Unklarheiten und bei **[Annahme]** fragen, nicht raten.
 - Kleine Commits, eigener Branch, Pull Request. Kein direkter Push auf `main`.
 - Jeder Pull Request mit App-Änderung erhöht die Version in `package.json` und

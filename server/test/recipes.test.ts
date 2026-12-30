@@ -53,9 +53,9 @@ test('a recipe comes back the way it was entered, newest first, for everyone', a
   const second = await create(other, { title: 'Wolkenkuchen', origin: 'Oma', minutes: null });
 
   const { body } = await other.send('GET', `/recipes/${first.id}`);
-  const { id, updatedAt, author, canEdit, ...content } = body;
+  const { id, updatedAt, author, canEdit, isFavorite, ...content } = body;
   assert.deepEqual(content, soup());
-  assert.deepEqual([author.name, canEdit], ['Kochlöffel', false]);
+  assert.deepEqual([author.name, canEdit, isFavorite], ['Kochlöffel', false, false]);
   assert.equal((await cook.send('GET', `/recipes/${first.id}`)).body.canEdit, true);
   assert.deepEqual(db.prepare('SELECT amount, unit FROM ingredients WHERE recipe_id = ? AND position = 0').get(first.id), {
     amount: 500,
@@ -305,7 +305,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();

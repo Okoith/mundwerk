@@ -165,6 +165,23 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
     if (id) res.status(201).json({ id });
   });
 
+  api.get('/search', (req, res) => {
+    // Twice the same parameter would arrive as a list.
+    const { q } = req.query;
+    res.json(typeof q === 'string' ? recipes.search(q) : []);
+  });
+
+  api.get('/favorites', (_req, res) => {
+    res.json(recipes.favorites(currentUser(res)));
+  });
+
+  for (const method of ['put', 'delete'] as const) {
+    api[method]('/favorites/:id', (req, res) => {
+      recipes.setFavorite(req.params.id!, currentUser(res), method === 'put');
+      res.status(204).end();
+    });
+  }
+
   api.get('/tags', (_req, res) => {
     res.json(recipes.tags());
   });

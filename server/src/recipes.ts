@@ -12,6 +12,7 @@ import {
   textKey,
 } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
+import { SearchIndex } from './search.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,9 +28,16 @@ interface RecipeRow {
   updated_at: string;
   deleted_at: string | null;
   cover_image_id: string | null;
+  /** All of its categories as JSON, so that lists need no query per recipe. */
+  tag_names: string;
 }
 
-const SELECT = 'SELECT recipes.*, users.name AS author_name FROM recipes JOIN users ON users.id = recipes.author_id';
+const SELECT = `
+  SELECT recipes.*, users.name AS author_name,
+    (SELECT json_group_array(name) FROM recipe_tags JOIN tags ON tags.id = tag_id WHERE recipe_id = recipes.id) AS tag_names
+  FROM recipes JOIN users ON users.id = recipes.author_id`;
+
+const collator = new Intl.Collator('de');
 
 const summarize = (row: RecipeRow): RecipeSummary => ({
   id: row.id,
@@ -37,6 +45,7 @@ const summarize = (row: RecipeRow): RecipeSummary => ({
   origin: row.origin,
   minutes: row.minutes,
   coverImageId: row.cover_image_id,
+  tags: (JSON.parse(row.tag_names) as string[]).sort(collator.compare),
   author: { id: row.author_id, name: row.author_name },
 });
 
@@ -57,10 +66,12 @@ export class ConflictError extends HttpError {
 export class Recipes {
   readonly #db: Database;
   readonly #now: () => number;
+  readonly #index: SearchIndex;
 
   constructor(db: Database, now: () => number) {
     this.#db = db;
     this.#now = now;
+    this.#index = new SearchIndex(db);
   }
 
   list(): RecipeSummary[] {
@@ -77,7 +88,6 @@ export class Recipes {
   }
 
   tags(): string[] {
-    const collator = new Intl.Collator('de');
     return this.#db
       .prepare<[], string>(
         `SELECT name FROM tags WHERE id IN (
@@ -125,6 +135,7 @@ export class Recipes {
           .run(...values, id, user.id, now);
       }
       this.#replaceParts(id, content);
+      this.#index.update(id);
       return this.#describe(this.#row(id)!, user);
     })();
   }
@@ -159,9 +170,42 @@ export class Recipes {
   purge(): number {
     return this.#db.transaction(() => {
       const { changes } = this.#db.prepare('DELETE FROM recipes WHERE deleted_at <= ?').run(this.#trashLimit());
-      if (changes > 0) this.#removeUnusedTags();
+      if (changes > 0) {
+        this.#removeUnusedTags();
+        this.#index.removeMissing();
+      }
       return changes;
     })();
+  }
+
+  search(query: string): RecipeSummary[] {
+    const ids = this.#index.find(query);
+    const row = this.#db.prepare<[string], RecipeRow>(`${SELECT} WHERE recipes.id = ?`);
+    return ids.map((id) => summarize(row.get(id)!));
+  }
+
+  /** What this person has marked, the latest first. */
+  favorites(user: User): RecipeSummary[] {
+    return this.#db
+      .prepare<[string], RecipeRow>(
+        `${SELECT} JOIN favorites ON favorites.recipe_id = recipes.id
+         WHERE favorites.user_id = ? AND deleted_at IS NULL ORDER BY favorites.created_at DESC, recipes.id`,
+      )
+      .all(user.id)
+      .map(summarize);
+  }
+
+  /** Works for every recipe, it only concerns the own list. */
+  setFavorite(id: string, user: User, isFavorite: boolean): void {
+    const row = this.#row(id);
+    if (!row || row.deleted_at) throw notFound();
+    if (isFavorite) {
+      this.#db
+        .prepare('INSERT INTO favorites (user_id, recipe_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+        .run(user.id, id, this.#iso(0));
+    } else {
+      this.#db.prepare('DELETE FROM favorites WHERE user_id = ? AND recipe_id = ?').run(user.id, id);
+    }
   }
 
   /** Whether a client that knows nothing about photos would throw some away. */
@@ -209,12 +253,7 @@ export class Recipes {
       basePortions: row.base_portions,
       updatedAt: row.updated_at,
       canEdit: mayEdit(user, row),
-      tags: this.#db
-        .prepare<[string], string>(
-          'SELECT name FROM tags JOIN recipe_tags ON tag_id = tags.id WHERE recipe_id = ? ORDER BY name_key',
-        )
-        .pluck()
-        .all(row.id),
+      isFavorite: this.#db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND recipe_id = ?').get(user.id, row.id) !== undefined,
       ingredients: this.#db
         .prepare<[string], { amount: number | null; unit: Unit; entered_unit: Unit; name: string }>(
           'SELECT amount, unit, entered_unit, name FROM ingredients WHERE recipe_id = ? ORDER BY position',

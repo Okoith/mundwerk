@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
+import { SearchIndex } from './search.ts';
 
 export interface User {
   id: string;
@@ -71,7 +72,10 @@ export class Users {
 
   rename(id: string, name: string): void {
     this.requireFreeName(name, id);
-    this.#db.prepare('UPDATE users SET name = ?, name_key = ? WHERE id = ?').run(name, textKey(name), id);
+    this.#db.transaction(() => {
+      this.#db.prepare('UPDATE users SET name = ?, name_key = ? WHERE id = ?').run(name, textKey(name), id);
+      new SearchIndex(this.#db).updateAuthor(id);
+    })();
   }
 
   setAdmin(id: string, isAdmin: boolean): void {

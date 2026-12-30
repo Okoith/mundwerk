@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatAmount, scale } from '../../../shared/amounts.ts';
 import type { Recipe } from '../../../shared/recipe.ts';
+import { FavoriteButton } from '../components/FavoriteButton.tsx';
 import { BackIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Cover } from '../components/Photo.tsx';
 import { Page } from '../components/Page.tsx';
 import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
+import { useWayBack } from '../history.ts';
 import { photoUrl } from '../photos.ts';
 import { useLoad } from '../useLoad.ts';
 
@@ -25,6 +27,7 @@ export function RecipePage() {
 function RecipeView({ recipe }: { recipe: Recipe }) {
   const { title, basePortions, tags, ingredients, steps } = recipe;
   const [portions, setPortions] = useState(basePortions);
+  const { label, goBack } = useWayBack();
   return (
     <>
       <title>{`${title} · Mundwerk`}</title>
@@ -32,11 +35,17 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
         <Cover imageId={recipe.coverImageId} alt={`Foto von ${title}`} className="h-[min(300px,50dvh)]" />
         <Link
           to="/"
-          aria-label="Zurück zum Start"
+          aria-label={label}
+          onClick={(event) => {
+            if (!goBack) return;
+            event.preventDefault();
+            goBack();
+          }}
           className="absolute top-[max(16px,env(safe-area-inset-top))] left-[max(16px,env(safe-area-inset-left))] grid size-11.5 place-items-center rounded-full bg-creme"
         >
           <BackIcon size={22} />
         </Link>
+        <FavoriteButton recipeId={recipe.id} initial={recipe.isFavorite} />
       </div>
       <article className="relative -mt-6.5 rounded-t-[28px] bg-beige">
         <div className="mx-auto max-w-2xl px-seite pt-6.5 pb-8.5">

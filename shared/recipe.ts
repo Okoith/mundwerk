@@ -45,12 +45,14 @@ export interface RecipeSummary {
   origin: string;
   minutes: number | null;
   coverImageId: string | null;
+  tags: string[];
   author: { id: string; name: string };
 }
 
 export interface Recipe extends RecipeSummary, RecipeContent {
   updatedAt: string;
   canEdit: boolean;
+  isFavorite: boolean;
 }
 
 export interface TrashedRecipe extends RecipeSummary {

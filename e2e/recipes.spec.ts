@@ -62,7 +62,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   await page.getByRole('button', { name: 'Vegetarisch' }).click();
   await page.getByRole('button', { name: '+ Eigene' }).click();
   await page.getByLabel('Neue Kategorie').fill('schnell');
-  await page.getByRole('button', { name: 'Hinzufügen' }).click();
+  await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Schnell', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await expect(page.getByLabel('Menge der Zutat 1')).toHaveAttribute('inputmode', 'decimal');

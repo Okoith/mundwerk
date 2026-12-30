@@ -4,6 +4,7 @@ import { type ApiOptions, createApi } from './api.ts';
 import { HttpError } from './errors.ts';
 import { createMedia } from './images.ts';
 import { ConflictError } from './recipes.ts';
+import { SearchIndex } from './search.ts';
 import { securityHeaders } from './security.ts';
 import { Sessions } from './sessions.ts';
 
@@ -36,6 +37,7 @@ export function createApp({ clientDir, ...apiOptions }: AppOptions) {
 
   app.use('/api', createApi(apiOptions));
 
+  new SearchIndex(apiOptions.db).rebuild();
   const sessions = new Sessions(apiOptions.db, apiOptions.now ?? Date.now);
   app.use(
     '/media',

@@ -51,8 +51,9 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **tags**: `id`, `name` (eindeutig, Groß- und Kleinschreibung egal), `name_key` (wie
   bei users)
 - **recipe_tags**: `recipe_id`, `tag_id`
-- **images**: `id`, `file`, `kind` (`photo` oder `illustration`), `owner_id`, `created_at`
-- **favorites**: `user_id`, `recipe_id`
+- **images**: `id`, `file`, `kind` (`photo` oder `illustration`), `owner_id`, `created_at`,
+  `unused_since` (seit wann kein Rezept das Bild nutzt)
+- **favorites**: `user_id`, `recipe_id`, `created_at`
 - **shopping_recipes**: `user_id`, `recipe_id`, `portions`
 - **shopping_ticks**: `user_id`, `item_key`, `amount`
 - **drafts**: `id`, `user_id`, `status`, `audio_file`, `transcript`, `payload`
@@ -60,7 +61,8 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **ai_usage**: `id`, `user_id`, `kind`, `tokens_in`, `tokens_out`,
   `audio_seconds`, `created_at`
-- **recipe_search**: FTS5 über Titel, Herkunft, Zutaten, Kategorien, Name des Autors
+- **recipe_search**: FTS5 über Titel, Herkunft, Zutaten, Kategorien, Name des Autors, in
+  Dreiergruppen von Buchstaben (`trigram`), damit Wortteile gefunden werden
 
 Hinweise:
 
@@ -99,13 +101,27 @@ Maßgeblich ist `design/`. Hier steht nur, was die Bilder nicht zeigen.
 ### Start (`01-start.png`)
 Suchfeld, Kategorien, Rezepte nach Datum. Mehrere Kategorien sind gleichzeitig
 wählbar. Angezeigt wird, was zu **allen** gewählten passt. Es erscheinen nur
-Kategorien, die in mindestens einem Rezept vorkommen.
+Kategorien, die in mindestens einem Rezept vorkommen, die häufigsten zuerst.
+
+Beim Zurückgehen aus einem Rezept sind Suchtext, Kategorien und Scrollposition noch da, auch
+nach einem Abstecher in den Editor. Ein Neustart der App beginnt wieder oben.
 
 Nicht im Mockup: Offene Entwürfe des Nutzers stehen über der Rezeptliste, mit
 Status („wird aufgeschrieben", „bereit zum Prüfen", „hat nicht geklappt").
 
 ### Suche
 Treffer beim Tippen, in Gericht, Zutat, Kategorie, Herkunft und Autor.
+
+- Groß- und Kleinschreibung und Umlaute sind egal: „Käse", „kase" und „kaese" finden dasselbe.
+- Wortteile zählen: „Kuchen" findet „Käsekuchen". Ein oder zwei Buchstaben zählen nur am
+  Wortanfang, sonst wäre fast alles ein Treffer.
+- Mehrere Wörter müssen alle vorkommen, egal wo im Rezept. Sonderzeichen werden übergangen.
+- Zuerst kommen Rezepte mit allen Wörtern im Namen, dann nach Datum.
+
+### Gemerkt
+Das Herz oben rechts im Rezept merkt es sich, nur für das eigene Konto. Die Liste zeigt das
+zuletzt Gemerkte zuerst. Rezepte im Papierkorb fehlen und sind nach dem Wiederherstellen
+wieder da.
 
 ### Rezept (`02`, `03`)
 Titelbild, Portionsregler (1 bis 20), Zutaten ohne Kästchen, Einkaufslisten-Knopf,
@@ -117,13 +133,22 @@ Kochmodus-Knopf, Schritte. Ein Schrittfoto steht **über** dem Text. Unten
 
 - Pflicht ist nur der Name.
 - „Von wem ist das Rezept?" füllt `origin`. Das Feld fehlt im Mockup.
-- Titelbild und ein Foto je Schritt, jeweils hochladen, ersetzen, entfernen.
+- Titelbild und ein Foto je Schritt, jeweils hochladen, ersetzen, entfernen. Aus der Kamera
+  oder der Mediathek. Android hat dafür zwei Knöpfe, weil Chrome dort sonst keine Kamera
+  anbietet, das iPhone fragt selbst.
+- Fotos laden sofort hoch, mit Fortschritt, Abbrechen und erneutem Versuch. Bis dahin liegen
+  sie auf dem Handy und gehören zum Entwurf. Nach dem Schließen der App geht es weiter.
+- „Speichern" wartet auf laufende Uploads und speichert dann von selbst. Klappt einer nicht,
+  sagt die App es und zeigt das Foto.
 - Kategorien: Mehrfachauswahl, neue über „+ Eigene". Gibt es den Namen schon,
   wird die vorhandene gewählt. Die fünf Kategorien aus dem Mockup stehen immer als
   Vorschlag da. Was kein Rezept mehr nutzt, verschwindet sonst aus der Auswahl.
 - Grenzen: Name 120 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
   24 Zeichen. Alle stehen in `shared/recipe.ts`.
 - Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Name als freier Text.
+- Ab zwei Buchstaben erscheinen bis zu fünf Vorschläge aus `daten/zutaten.csv`. Zuerst, was so
+  beginnt, darin nach Häufigkeit. Synonyme werden mitgesucht. Übernommen wird nur, was man
+  antippt.
 - Schritte: hinzufügen, löschen, verschieben per Ziehen am Griff **und** per Pfeil.
 - Rückfrage vor dem Verwerfen von Änderungen und vor dem Löschen.
 - Hat inzwischen jemand anderes dasselbe Rezept geändert, wird nichts überschrieben. Die
@@ -274,8 +299,20 @@ geglättete Fassung vor, die man annimmt oder verwirft.
 ## 5. Bilder
 
 - Upload bis 15 MB, der Server dreht nach EXIF, verkleinert auf 1600 px, speichert
-  WebP und entfernt alle Metadaten (auch den Standort).
-- Auslieferung unter `/media`, **nur für Angemeldete**.
+  WebP und entfernt alle Metadaten (auch den Standort). Für Listen gibt es zusätzlich eine
+  Fassung mit 800 px.
+- Angenommen werden JPEG, PNG und WebP, geprüft am Inhalt. HEIC liefert das iPhone beim
+  Auswählen als JPEG. Fotos über 15 MB verkleinert das Handy vor dem Hochladen.
+- Bis 50 Megapixel geht alles, darüber nur gewöhnliches JPEG (nicht progressiv). Es wird immer
+  nur ein Bild gleichzeitig verarbeitet, nie neben einer Passwortberechnung, und in einem
+  eigenen Prozess, der den Speicher danach ganz zurückgibt.
+- Kein Zuschneiden. Die Anzeige zeigt die Bildmitte.
+- In ein Rezept dürfen nur eigene Bilder, die noch kein anderes Rezept nutzt, und die, die
+  schon darin sind.
+- Bilder, die 30 Tage lang kein Rezept nutzt, löscht der Server. Rezepte im Papierkorb zählen
+  als Nutzung.
+- Auslieferung unter `/media`, **nur für Angemeldete**, mit zufälligen Namen und nur im
+  privaten Zwischenspeicher des Browsers.
 - Reihenfolge beim Titelbild: eigenes Foto, dann Illustration, dann leerer Teller.
 
 ### Automatische Illustration
@@ -307,7 +344,7 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Datenbank | SQLite über `better-sqlite3`, FTS5 |
 | Oberfläche | React, React Router, Vite, Tailwind CSS |
 | PWA | `vite-plugin-pwa` |
-| Bilder | `multer`, `sharp` |
+| Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
 | Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
 | Tests | `node:test`, für die Oberfläche Playwright |
@@ -333,7 +370,8 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 
 ### Sicherheit
 - Passwörter mit `scrypt` und eigenem Salt je Konto, N=2^17, r=8, p=1 nach OWASP. Die
-  Werte stehen im Hash. Eine Berechnung braucht 128 MB, es läuft immer nur eine.
+  Werte stehen im Hash. Eine Berechnung braucht 128 MB, es läuft immer nur eine und
+  nie neben der Verarbeitung eines Fotos.
 - Sitzungscookie `HttpOnly`, `Secure`, `SameSite=Lax`. In der Datenbank steht nur
   der Hash des Tokens.
 - Ändernde Anfragen nur mit passendem `Origin`.
@@ -352,7 +390,8 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 
 ## 7. Baustufen
 
-Jeder Teilschritt ist eine Sitzung, am Ende lauffähig und getestet. Knöpfe erscheinen
+Eine Sitzung umfasst einen Teilschritt oder mehrere, wenn der Auftrag sie nennt. Am Ende ist
+alles lauffähig und getestet. Knöpfe erscheinen
 erst mit der Stufe, in der sie etwas tun.
 
 ### Stufe 1: Rezepte sammeln

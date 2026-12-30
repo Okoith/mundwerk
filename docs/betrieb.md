@@ -213,6 +213,16 @@ Schlägt ein Backup fehl, meldet sich niemand von selbst. Schau gelegentlich nac
 **Die Backups liegen auf demselben Server.** Gegen einen Ausfall des Servers hilft nur
 eine Kopie woanders. Das ist in `SPEC.md`, Abschnitt 9, noch offen.
 
+Fotos liegen in `/opt/mundwerk/data/images`, je Foto zwei Dateien. In
+`/opt/mundwerk/data/uploads` liegt nur, was gerade hochgeladen wird. Der Ordner wird bei jedem
+Start geleert und nicht gesichert. Fotos, die 30 Tage lang kein Rezept nutzt, löscht die App.
+Auch in den Backups belegt ein Foto den Platz nur einmal, solange es sich dabei um dieselbe
+Festplatte handelt. Wie viel Platz alles braucht:
+
+```bash
+du -sh /opt/mundwerk/data/images /var/backups/mundwerk
+```
+
 Gelöschte Rezepte verschwinden nach 30 Tagen von selbst aus der Datenbank. In den Backups
 stehen sie noch, bis auch das letzte Backup mit ihnen gelöscht ist.
 
@@ -251,6 +261,8 @@ cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
 | Hinweisseite mit Status 503 | Die App antwortet nicht. Protokoll ansehen, dann `docker compose up -d --wait`. |
 | `bind source path does not exist` | Der Datenordner fehlt, siehe Erstinstallation. |
 | `SQLITE_CANTOPEN` oder `EACCES` | Der Datenordner gehört dem falschen Benutzer: `chown -R 1000:1000 /opt/mundwerk/data` |
+| „Dieses Foto lässt sich nicht lesen" | Datei beschädigt, oder über 50 Megapixel und kein gewöhnliches JPEG. Anderes Foto nehmen. |
+| Fotos laden nicht hoch, alles andere geht | Platz auf der Festplatte prüfen mit `df -h /opt/mundwerk`. Das Foto bleibt solange auf dem Handy. |
 | „Gerade keine Verbindung" in der App | Handy ohne Internet oder App gestoppt. Die Oberfläche selbst ist auf dem Handy gespeichert. |
 | „Diese Anfrage kam nicht aus Mundwerk" beim Anmelden | Die Adresse passt nicht zu `PUBLIC_ORIGIN` in `docker-compose.yml`. |
 

@@ -1,9 +1,11 @@
+import { useRef, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Navigation } from './components/Navigation.tsx';
 import { ToastProvider } from './components/Toast.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
+import { FavoritesPage } from './pages/FavoritesPage.tsx';
 import { FirstPasswordPage } from './pages/FirstPasswordPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
@@ -12,11 +14,14 @@ import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
 import { RecipePage } from './pages/RecipePage.tsx';
+import { SearchPage } from './pages/SearchPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
+import { usePageMemory } from './history.ts';
 import { useSessionState } from './session.tsx';
 import { useKeyboardSpace } from './useKeyboardSpace.ts';
+import { forgetLists } from './useLoad.ts';
 
 export function App() {
   const { state } = useSessionState();
@@ -41,6 +46,10 @@ export function App() {
 function Pages({ isAdmin }: { isAdmin: boolean }) {
   const { pathname } = useLocation();
   const shell = useKeyboardSpace();
+  const main = useRef<HTMLElement>(null);
+  usePageMemory(main);
+  // Before the first list is shown to another person.
+  useState(forgetLists);
   // The editor has its own bar at the bottom.
   const editing = pathname === '/neu' || /^\/rezepte\/[^/]+\/bearbeiten$/.test(pathname);
   return (
@@ -53,20 +62,11 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
           </Routes>
         ) : (
           <>
-            {/* The key gives every page its own scroll position, starting at the top. */}
-            <main key={pathname} className="relative min-h-0 flex-1 overflow-y-auto">
+            {/* The key gives every page its own scroll position, see history.ts. */}
+            <main ref={main} key={pathname} className="relative min-h-0 flex-1 overflow-y-auto">
               <Routes>
                 <Route path="/" element={<HomePage />} />
-                <Route
-                  path="/suche"
-                  element={
-                    <PlaceholderPage
-                      title="Suche"
-                      message="Hier gibt es noch nichts zu finden"
-                      text="Bald suchst du hier nach Gerichten, Zutaten und Kategorien."
-                    />
-                  }
-                />
+                <Route path="/suche" element={<SearchPage />} />
                 <Route
                   path="/einkauf"
                   element={
@@ -77,16 +77,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
                     />
                   }
                 />
-                <Route
-                  path="/gemerkt"
-                  element={
-                    <PlaceholderPage
-                      title="Gemerkt"
-                      message="Noch nichts gemerkt"
-                      text="Bald findest du hier deine Lieblingsrezepte wieder."
-                    />
-                  }
-                />
+                <Route path="/gemerkt" element={<FavoritesPage />} />
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />
                 <Route path="/konto/passwort" element={<PasswordPage />} />

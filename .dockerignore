@@ -6,6 +6,9 @@
 !client
 !server
 !shared
+!daten
+daten/*
+!daten/zutaten.csv
 client/dist
 server/test
 **/node_modules
