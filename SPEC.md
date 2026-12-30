@@ -306,6 +306,10 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
   Fehlversuchen auf ein Konto sind es je Adresse nur noch 2. Ein Konto wird nie als Ganzes
   gesperrt, sonst könnten Fremde die Familie aussperren.
 - Strenge Content Security Policy, keine externen Quellen.
+- Die Claude-API ist beim Anbieter auf 10 $ im Monat begrenzt, automatisches Aufladen ist
+  aus. Die eigene Obergrenze der App liegt darunter, damit sie zuerst greift. Lehnt die
+  API wegen Limit oder Guthaben ab, bleibt der Entwurf erhalten und lässt sich später
+  wiederholen.
 - Obergrenze für KI-Aufrufe pro Person und Tag sowie pro Monat insgesamt. Beim
   Erreichen eine verständliche Meldung, der Editor von Hand geht immer.
 
@@ -347,5 +351,7 @@ persönliche Notizen, Vorlesen im Kochmodus, MCP-Server.
 ## 9. Offen
 
 - [ ] Aufnahmetest auf mindestens einem Android-Handy, **vor Stufe 1.6**
-- [ ] Monatliche Kostengrenze für die Claude-API, **vor Stufe 1.7**
+- [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026
+- [ ] API-Schlüssel im Workspace „mundwerk" anlegen und auf dem Server eintragen, **vor
+  Stufe 1.7**
 - [ ] Kopie der Backups außerhalb des Servers, **bevor die Familie startet**
