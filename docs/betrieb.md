@@ -75,9 +75,57 @@ systemctl start mundwerk-backup.service && journalctl -u mundwerk-backup.service
 Eine `.env` ist nur nötig, wenn Zielordner oder Aufbewahrung der Backups anders sein
 sollen. Die Vorlage ist `.env.example`.
 
-## Update
+## Automatische Aktualisierung
 
-Erst sichern, dann den neuen Stand holen, bauen und starten:
+Alle drei Minuten fragt der Server bei GitHub nach, ob es auf `main` etwas Neues gibt.
+GitHub hat dabei keinen Zugang zum Server. Ablauf nach einem Merge:
+
+1. Warten, bis die Prüfungen auf GitHub für diesen Stand grün sind
+2. Backup
+3. Holen, bauen, neu starten
+4. Startet die neue Version nicht, läuft die alte weiter
+
+Einschalten:
+
+```bash
+cp /opt/mundwerk/scripts/systemd/mundwerk-deploy.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now mundwerk-deploy.timer
+```
+
+Nachsehen, was zuletzt passiert ist:
+
+```bash
+journalctl -u mundwerk-deploy.service -n 20 --no-pager
+```
+
+Sofort nachfragen, statt zu warten:
+
+```bash
+/opt/mundwerk/scripts/deploy.sh
+```
+
+Ein gescheiterter Stand wird nicht noch einmal versucht, erst der nächste Merge. Trotzdem
+wiederholen:
+
+```bash
+/opt/mundwerk/scripts/deploy.sh --nochmal
+```
+
+Pausieren, zum Beispiel vor dem Zurückspielen eines Backups. Weiter geht es mit `start`
+statt `stop`, nach einem Neustart des Servers von selbst:
+
+```bash
+systemctl stop mundwerk-deploy.timer
+```
+
+Hat die neue Version schon die Datenbank geändert und startet dann nicht, startet auch die
+alte nicht mehr. Dann das Backup von direkt vor dem Update zurückspielen, siehe unten.
+
+**Alles, was in `main` landet, läuft kurz darauf auf dem Server.** Das GitHub-Konto braucht
+deshalb eine Anmeldung in zwei Schritten.
+
+## Update von Hand
+
+Nur nötig, wenn die automatische Aktualisierung aus ist. Erst sichern, dann den neuen Stand holen, bauen und starten:
 
 ```bash
 /opt/mundwerk/scripts/backup.sh
@@ -108,7 +156,8 @@ cd /opt/mundwerk && git checkout NUMMER && docker compose build && docker compos
 Steht im Protokoll `Database is newer than this app version`, hat das Update die Datenbank
 geändert. Dann zusätzlich das Backup von vor dem Update zurückspielen, siehe unten.
 
-Vor dem nächsten Update wieder auf den Hauptzweig wechseln:
+Solange ein alter Stand ausgecheckt ist, pausiert die automatische Aktualisierung. Danach
+wieder auf den Hauptzweig wechseln:
 
 ```bash
 cd /opt/mundwerk && git checkout main
