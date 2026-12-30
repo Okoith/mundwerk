@@ -1,9 +1,15 @@
+import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+const commit = /^[0-9a-f]{7,40}$/.exec(process.env.MUNDWERK_COMMIT ?? '')?.[0].slice(0, 7);
+
 export default defineConfig({
+  // Baked in, so the app shows what is really loaded and not what the server has.
+  define: { __APP_VERSION__: JSON.stringify(commit ? `${version} (${commit})` : version) },
   plugins: [
     react(),
     tailwindcss(),
@@ -11,8 +17,8 @@ export default defineConfig({
       // The new version waits until the app has been closed. Reloading on its own
       // could throw away what someone is typing.
       registerType: 'prompt',
-      // A separate file, because the CSP forbids inline scripts.
-      injectRegister: 'script-defer',
+      // Registered in src/update.ts, which also handles updates.
+      injectRegister: null,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',

@@ -3,6 +3,7 @@ import { LinkCard } from '../components/LinkCard.tsx';
 import { LogoutButton } from '../components/LogoutButton.tsx';
 import { Page } from '../components/Page.tsx';
 import { useSession } from '../session.tsx';
+import { VersionInfo } from '../components/Update.tsx';
 
 export function AccountPage() {
   const { name, isAdmin } = useSession();
@@ -26,6 +27,7 @@ export function AccountPage() {
         )}
       </div>
       <LogoutButton />
+      <VersionInfo />
     </Page>
   );
 }
