@@ -124,6 +124,8 @@ test('without a new version it says so', async ({ page, server }) => {
 
 test('without a network it says so and can be tried again', async ({ page, server }) => {
   await openOld(page, server);
+  // Without the session there is nothing to see but "no connection".
+  await expect(search(page)).toBeVisible();
   server.reachable = false;
   await search(page).click();
   await expect(shown(page).getByRole('status')).toContainText('Keine Verbindung');

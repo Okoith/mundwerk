@@ -107,10 +107,11 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   }
 
   async function pickPhoto(place: string, file: File) {
-    const { photo, kept } = await uploads.add(file);
-    if (!kept) setPhotosStored(false);
+    const { photo, kept } = uploads.add(file);
     setRemoved(undefined);
+    // Without waiting for the phone, otherwise a quick "Speichern" would miss the photo.
     setPhoto(place, photo);
+    if (!(await kept)) setPhotosStored(false);
   }
 
   function removePhoto(place: string) {

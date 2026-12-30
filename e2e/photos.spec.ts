@@ -19,6 +19,22 @@ async function pick(page: Page, button: string, photo = file(tomato)) {
 const loaded = (page: Page, name: string) =>
   expect.poll(() => page.getByRole('img', { name, exact: true }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
+const storedPhotos = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opening = indexedDB.open('mundwerk', 1);
+        opening.onerror = () => reject(opening.error);
+        opening.onsuccess = () => {
+          const counting = opening.result.transaction('fotos').objectStore('fotos').count();
+          counting.onsuccess = () => {
+            opening.result.close();
+            resolve(counting.result);
+          };
+        };
+      }),
+  );
+
 /** Holds back every upload until it is told what to do. */
 async function holdUploads(page: Page) {
   let decide: (answer: 'go' | 'fail') => void = () => {};
@@ -63,7 +79,8 @@ test('add photos, save while they are on their way, replace and remove them', as
   const before = await page.getByRole('img', { name: 'Titelbild' }).getAttribute('src');
   await pick(page, 'Titelbild ersetzen', file(leek));
   await expect(page.getByRole('button', { name: 'Titelbild ersetzen' })).toBeVisible();
-  expect(await page.getByRole('img', { name: 'Titelbild' }).getAttribute('src')).not.toBe(before);
+  await expect(page.getByRole('img', { name: 'Titelbild' })).not.toHaveAttribute('src', before!);
+  await expect(page.getByRole('img', { name: 'Titelbild' })).toHaveAttribute('src', /^\/media\//);
   await page.getByRole('button', { name: 'Foto zu Schritt 1 entfernen' }).click();
   await expect(page.getByText('Foto zu Schritt 1 entfernt.')).toBeVisible();
   await page.getByRole('button', { name: 'Zurückholen' }).click();
@@ -103,12 +120,26 @@ test('a photo without a network survives closing the app and is uploaded later',
   await loaded(page, `Foto von ${name}`);
 });
 
+test('a photo counts at once, even if the phone is slow to store it', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBFactory.prototype.open = () => ({}) as IDBOpenDBRequest;
+  });
+  await page.goto('/neu');
+  const name = newTitle();
+  await title(page).fill(name);
+  await pick(page, 'Titelbild auswählen');
+  await save(page);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  await loaded(page, `Foto von ${name}`);
+});
+
 test('an upload that was interrupted goes on by itself after opening the app again', async ({ page }) => {
   await page.goto('/neu');
   await title(page).fill(newTitle());
   await holdUploads(page);
   await pick(page, 'Titelbild auswählen');
   await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect.poll(() => storedPhotos(page)).toBe(1);
   await page.unroute('**/api/images');
   await page.reload();
   await expect(page.getByRole('button', { name: 'Titelbild ersetzen' })).toBeVisible();

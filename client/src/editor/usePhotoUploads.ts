@@ -11,7 +11,7 @@ export interface Uploads {
   /** Address of a photo that only this phone has. */
   preview(key: string): string | undefined;
   /** Remembers a chosen file. It is uploaded as soon as the form contains it. */
-  add(file: Blob): Promise<{ photo: Photo; kept: boolean }>;
+  add(file: Blob): { photo: Photo; kept: Promise<boolean> };
   retry(key: string): void;
   /** Nothing of this draft is needed any more. */
   forget(): void;
@@ -95,11 +95,11 @@ export function usePhotoUploads(photos: Photo[], onDone: (key: string, imageId: 
   return {
     states,
     preview: (key) => files.current.get(key)?.url,
-    async add(file) {
+    add(file) {
       const key = newKey();
       remember(key, file);
       seen.current.add(key);
-      return { photo: { key, imageId: null }, kept: await keepPhoto(key, file) };
+      return { photo: { key, imageId: null }, kept: keepPhoto(key, file) };
     },
     retry: (key) => void start(key),
     forget: () => void forgetPhotos(seen.current),
