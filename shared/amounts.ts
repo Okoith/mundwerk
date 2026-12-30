@@ -1,6 +1,6 @@
 // The only place that calculates and rounds amounts. Used by server and client.
 
-export const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Prise', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung'] as const;
+export const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Prise', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung', 'Esslöffel', 'Kochlöffel'] as const;
 export type Unit = (typeof UNITS)[number];
 
 export const MAX_AMOUNT = 100_000;

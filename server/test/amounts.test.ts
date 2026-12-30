@@ -53,6 +53,8 @@ test('other units keep fractions and get a plural', () => {
   assert.equal(show(2, 'Dose', 4, 2), '1 Dose');
   assert.equal(show(3, 'Stück', 4, 20), '15');
   assert.equal(show(1, 'Bund', 1, 20), '20 Bund');
+  assert.equal(show(1, 'Esslöffel', 4, 6), '1,5 Esslöffel');
+  assert.equal(show(1, 'Kochlöffel', 2, 4), '2 Kochlöffel');
   assert.equal(show(1, 'Prise', 3, 1), '0,33 Prise');
 });
 

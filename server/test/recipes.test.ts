@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { UNITS } from '../../shared/amounts.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
 import { startTrashCleanup } from '../src/recipes.ts';
@@ -161,6 +162,32 @@ test('after 30 days a deleted recipe is removed for good while the server keeps 
   assert.doesNotMatch(JSON.stringify(log.mock.calls.map((call) => call.arguments)), /Mondsuppe/);
 });
 
+test('every unit can be saved', async (t) => {
+  const { create } = await kitchen(t);
+  const ingredients = UNITS.map((unit) => ({ amount: 2, unit, name: `Zutat in ${unit}` }));
+  assert.deepEqual((await create(undefined, { ingredients })).ingredients, ingredients);
+});
+
+test('recipes from step 1.3 survive the change for the new units', (t) => {
+  const dataDir = tempDir(t);
+  const before = tempDir(t);
+  for (const name of ['001-accounts.sql', '002-recipes.sql']) cpSync(path.join(config.migrationsDir, name), path.join(before, name));
+  const old = openDatabase(dataDir, before).db;
+  old.exec(`
+    INSERT INTO users (id, name, name_key, password_hash, created_at) VALUES ('u', 'Ärmel', 'ärmel', 'hash', '2026-01-01T00:00:00.000Z');
+    INSERT INTO recipes (id, title, base_portions, author_id, created_at, updated_at) VALUES ('r', 'Mondsuppe', 4, 'u', 'x', 'x');
+    INSERT INTO ingredients VALUES ('a', 'r', 0, 500, 'g', 'kg', 'Mondkartoffeln'), ('b', 'r', 1, NULL, 'Prise', 'Prise', 'Sternenstaub');
+  `);
+  const ingredients = old.prepare('SELECT * FROM ingredients').all();
+  old.close();
+
+  const { db } = openDatabase(dataDir, config.migrationsDir);
+  assert.deepEqual(db.prepare('SELECT * FROM ingredients').all(), ingredients);
+  db.exec("DELETE FROM recipes WHERE id = 'r'");
+  assert.equal(db.prepare('SELECT count(*) FROM ingredients').pluck().get(), 0, 'ingredients still belong to their recipe');
+  db.close();
+});
+
 test('a category is the same in any spelling, umlauts included', async (t) => {
   const { cook, other, create, put } = await kitchen(t);
   const first = await create(cook, { tags: ['Überbacken', 'Süß'] });
@@ -188,7 +215,8 @@ test('the server refuses what does not fit, and keeps the old version whole', as
     'half a portion': { basePortions: 1.5 },
     'minutes as text': { minutes: '30' },
     'negative minutes': { minutes: -1 },
-    'spoons': { ingredients: [{ ...line, unit: 'EL' }] },
+    'teaspoons': { ingredients: [{ ...line, unit: 'Teelöffel' }] },
+    'abbreviations': { ingredients: [{ ...line, unit: 'EL' }] },
     'cups': { ingredients: [{ ...line, unit: 'Tasse' }] },
     'amount as text': { ingredients: [{ ...line, amount: '1' }] },
     'amount zero': { ingredients: [{ ...line, amount: 0 }] },
@@ -251,7 +279,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();
