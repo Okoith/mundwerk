@@ -10,3 +10,4 @@ dist/
 *.m4a
 *.webm
 .DS_Store
+e2e/results/
