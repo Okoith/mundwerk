@@ -211,6 +211,9 @@ Schlägt ein Backup fehl, meldet sich niemand von selbst. Schau gelegentlich nac
 **Die Backups liegen auf demselben Server.** Gegen einen Ausfall des Servers hilft nur
 eine Kopie woanders. Das ist in `SPEC.md`, Abschnitt 9, noch offen.
 
+Gelöschte Rezepte verschwinden nach 30 Tagen von selbst aus der Datenbank. In den Backups
+stehen sie noch, bis auch das letzte Backup mit ihnen gelöscht ist.
+
 ## Zurückspielen
 
 Vorhandene Backups zeigen. Die Zeiten sind in UTC, also im Winter eine und im Sommer zwei
