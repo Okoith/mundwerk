@@ -16,7 +16,7 @@ Stand 30.12.2026 gibt es keine offenen.
 | Eigene Rezepte bearbeiten und löschen | ja | ja |
 | Fremde Rezepte bearbeiten und löschen | nein | ja |
 | Eigene Variante eines Rezepts anlegen | ja | ja |
-| Konten anlegen, sperren, Passwort zurücksetzen | nein | ja |
+| Verwaltung: Benutzer, Spracherkennung, KI-Verbrauch, Papierkorb | nein | ja |
 
 Rechte prüft immer der Server. Das Ausblenden eines Knopfs ist kein Schutz.
 
@@ -54,6 +54,7 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_ticks**: `user_id`, `item_key`, `amount`
 - **drafts**: `id`, `user_id`, `status`, `audio_file`, `transcript`, `payload`
   (JSON), `error`, `created_at`, `updated_at`
+- **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **ai_usage**: `id`, `user_id`, `kind`, `tokens_in`, `tokens_out`,
   `audio_seconds`, `created_at`
 - **recipe_search**: FTS5 über Titel, Herkunft, Zutaten, Kategorien, Name des Autors
@@ -137,9 +138,31 @@ Eine Liste pro Person.
 - Am Ende eines Timers ein Ton. Bildschirm bleibt an (Wake Lock). Beides auf echten
   Geräten prüfen, vor allem in der installierten App auf dem iPhone.
 
-### Konten (nicht im Mockup)
-Schlichte Seite für den Admin: Liste, anlegen, sperren, Passwort zurücksetzen.
-Dazu für alle: eigenes Passwort ändern, abmelden.
+### Mein Konto (nicht im Mockup)
+Erreichbar über einen runden Knopf mit dem Anfangsbuchstaben, oben rechts auf der
+Startseite. Für alle: eigenes Passwort ändern, abmelden. Admins sehen hier zusätzlich
+„Verwaltung".
+
+### Verwaltung (nicht im Mockup, nur Admin)
+Eine Übersicht mit einer Karte je Bereich. Ein Bereich erscheint erst, wenn er
+funktioniert. Keine Schalter ohne Wirkung.
+
+| Bereich | Inhalt | Stufe |
+|---|---|---|
+| Benutzer | siehe unten | 1.2 |
+| Papierkorb | gelöschte Rezepte der letzten 30 Tage wiederherstellen | 1.3 |
+| Spracherkennung | Dienst umschalten, Zustand, siehe Abschnitt 4 | 1.6 |
+| KI-Verbrauch | Verbrauch je Monat und Person, Obergrenzen ändern | 1.7 |
+
+**Benutzer:** Liste mit Name, Admin-Kennzeichen und Zustand (aktiv, gesperrt, wartet auf
+erstes Login). Anlegen, umbenennen, sperren und entsperren, neues Startpasswort,
+Admin-Recht geben und entziehen.
+
+- Das Startpasswort erzeugt der Server. Es ist gut abzutippen und wird genau einmal
+  gezeigt, mit Knopf zum Kopieren.
+- Sperren und ein neues Startpasswort beenden sofort alle Sitzungen des Kontos.
+- Niemand kann sich selbst sperren oder sich das Admin-Recht entziehen. Damit bleibt
+  immer mindestens ein Admin übrig.
 
 ## 4. Einsprechen
 
@@ -173,8 +196,14 @@ Austauschbarer Baustein mit einer Funktion: Tondatei hinein, Text heraus.
   Speicherlimit 2,6 GB, niedrige CPU-Priorität.
 - Eine Küchen-Wortliste unterstützt die Erkennung (Cayennepfeffer, Olivenöl,
   Hummus und so weiter). Nutzen mit echten Aufnahmen vergleichen.
-- **Alternative: ElevenLabs Scribe**, umschaltbar per Umgebungsvariable. Ab Werk
-  aus. Solange sie aus ist, verlässt keine Tondatei den Server.
+- **Alternative: ElevenLabs Scribe**, umschaltbar in der Verwaltung. Ab Werk aus.
+  Solange sie aus ist, verlässt keine Tondatei den Server.
+- Der Schlüssel für ElevenLabs steht nur in der `.env`. Fehlt er, ist die Auswahl
+  gesperrt und nennt den Grund. Die Verwaltung zeigt nie einen Schlüssel an.
+- Vor dem Umschalten auf ElevenLabs fragt die App nach und sagt, dass Aufnahmen dann den
+  Server verlassen. Der Wechsel gilt für neue Aufträge, laufende behalten ihren Dienst.
+- Fällt ElevenLabs aus, wird der Auftrag `failed` und lässt sich wiederholen. Fällt
+  Whisper aus, wechselt die App **nie von selbst** zu ElevenLabs.
 - `av` auf Version 16 festhalten. Mit 19 startet `faster-whisper` 1.2.1 nicht.
 
 ### Text zu Rezept
@@ -282,11 +311,12 @@ Jeder Teilschritt ist eine Sitzung, am Ende lauffähig und getestet.
 ### Stufe 1: Rezepte sammeln
 1. **Gerüst:** Repo, Build, Docker, Healthcheck, leere App unter der echten Adresse,
    Backup.
-2. **Konten:** Login, Startpasswort, Admin-Seite.
+2. **Konten:** Login, Startpasswort, Mein Konto, Verwaltung mit Bereich Benutzer.
 3. **Rezepte:** Datenmodell, Start, Rezeptansicht mit Portionen, Editor ohne Bilder.
 4. **Bilder:** Titelbild und Schrittfotos.
 5. **Finden:** Suche, Kategorien, Gemerktes.
-6. **Whisper:** Container, Aufnahme, Entwürfe bis zum fertigen Text.
+6. **Whisper:** Container, Aufnahme, Entwürfe bis zum fertigen Text, Umschalter in der
+   Verwaltung.
 7. **Aufräumen:** Claude, Rückfragen, Prüfansicht.
 8. **Illustrationen:** Probelauf, Entscheidung, Einbau.
 
