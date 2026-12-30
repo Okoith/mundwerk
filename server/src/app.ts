@@ -1,23 +1,29 @@
 import path from 'node:path';
-import type { Database } from 'better-sqlite3';
 import express, { type ErrorRequestHandler } from 'express';
+import { type ApiOptions, createApi } from './api.ts';
+import { HttpError } from './errors.ts';
 import { securityHeaders } from './security.ts';
 
-interface AppOptions {
-  db: Database;
+interface AppOptions extends ApiOptions {
   clientDir: string;
 }
 
-export function createApp({ db, clientDir }: AppOptions) {
+export function createApp({ clientDir, ...apiOptions }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
+  // Exactly one nginx stands in front. Only the address it adds is believed.
+  app.set('trust proxy', 1);
   app.use(securityHeaders);
 
-  app.get('/api/health', (_req, res) => {
+  app.use('/api', (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
     try {
       // Reads a real table. A plain "SELECT 1" succeeds without touching the file.
-      db.prepare('SELECT count(*) FROM schema_migrations').get();
+      apiOptions.db.prepare('SELECT count(*) FROM schema_migrations').get();
       res.json({ status: 'ok' });
     } catch (error) {
       console.error('Health check failed:', error);
@@ -25,9 +31,7 @@ export function createApp({ db, clientDir }: AppOptions) {
     }
   });
 
-  app.use('/api', (_req, res) => {
-    res.status(404).json({ error: 'Das gibt es hier nicht.' });
-  });
+  app.use('/api', createApi(apiOptions));
 
   app.use(
     express.static(clientDir, {
@@ -54,6 +58,11 @@ export function createApp({ db, clientDir }: AppOptions) {
 
   const handleError: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
+    if (error instanceof HttpError) {
+      if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
+      res.status(error.status).json({ error: error.message, code: error.code });
+      return;
+    }
     const status = error.status >= 400 && error.status < 500 ? error.status : 500;
     if (status === 500) console.error(error);
     res.status(status).json({ error: 'Da ist etwas schiefgegangen. Versuch es gleich noch einmal.' });

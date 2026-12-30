@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+import type { Database } from 'better-sqlite3';
+import { HttpError } from './errors.ts';
+
+export interface User {
+  id: string;
+  name: string;
+  password_hash: string;
+  is_admin: number;
+  must_change_password: number;
+  active: number;
+  created_at: string;
+}
+
+const MAX_NAME_LENGTH = 40;
+
+export const nameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function cleanName(input: unknown): string {
+  const name = typeof input === 'string' ? input.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
+  if (!name) throw new HttpError(400, 'Der Name fehlt noch.');
+  if (name.length > MAX_NAME_LENGTH) {
+    throw new HttpError(400, `Der Name ist zu lang. Höchstens ${MAX_NAME_LENGTH} Zeichen gehen.`);
+  }
+  if (/\p{C}/u.test(name)) throw new HttpError(400, 'Der Name enthält ein Zeichen, das hier nicht geht.');
+  return name;
+}
+
+/** Reads and changes accounts. Who may do that is decided in the routes. */
+export class Users {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
+  list(): User[] {
+    const collator = new Intl.Collator('de');
+    return this.#db
+      .prepare<[], User>('SELECT * FROM users')
+      .all()
+      .sort((a, b) => collator.compare(a.name, b.name));
+  }
+
+  byId(id: string): User | undefined {
+    return this.#db.prepare<[string], User>('SELECT * FROM users WHERE id = ?').get(id);
+  }
+
+  byName(name: string): User | undefined {
+    return this.#db.prepare<[string], User>('SELECT * FROM users WHERE name_key = ?').get(nameKey(name));
+  }
+
+  /** Throws if someone else already has this name. */
+  requireFreeName(name: string, ownId?: string): void {
+    const existing = this.byName(name);
+    if (existing && existing.id !== ownId) {
+      throw new HttpError(409, `${existing.name} gibt es schon. Nimm einen anderen Namen.`);
+    }
+  }
+
+  create(name: string, startPasswordHash: string, isAdmin: boolean): User {
+    this.requireFreeName(name);
+    const id = randomUUID();
+    this.#db
+      .prepare(
+        `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
+         VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
+      )
+      .run(id, name, nameKey(name), startPasswordHash, isAdmin ? 1 : 0, new Date().toISOString());
+    return this.byId(id)!;
+  }
+
+  rename(id: string, name: string): void {
+    this.requireFreeName(name, id);
+    this.#db.prepare('UPDATE users SET name = ?, name_key = ? WHERE id = ?').run(name, nameKey(name), id);
+  }
+
+  setAdmin(id: string, isAdmin: boolean): void {
+    this.#db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(isAdmin ? 1 : 0, id);
+  }
+
+  /** Locking ends all sessions at once. */
+  setActive(id: string, active: boolean): void {
+    this.#db.transaction(() => {
+      this.#db.prepare('UPDATE users SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
+      if (!active) this.#endSessions(id);
+    })();
+  }
+
+  /** Every new password ends all sessions at once. */
+  setPassword(id: string, hash: string, { isStartPassword }: { isStartPassword: boolean }): void {
+    this.#db.transaction(() => {
+      this.#db
+        .prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?')
+        .run(hash, isStartPassword ? 1 : 0, id);
+      this.#endSessions(id);
+    })();
+  }
+
+  #endSessions(id: string): void {
+    this.#db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  }
+}

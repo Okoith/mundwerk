@@ -5,7 +5,11 @@ import { openDatabase } from './db.ts';
 const { db, applied } = openDatabase(config.dataDir, config.migrationsDir);
 console.log(applied.length > 0 ? `Migrations applied: ${applied.join(', ')}` : 'Database is up to date');
 
-const server = createApp({ db, clientDir: config.clientDir }).listen(config.port, config.host, (error) => {
+const server = createApp({
+  db,
+  clientDir: config.clientDir,
+  origin: config.origin,
+}).listen(config.port, config.host, (error) => {
   if (error) throw error;
   console.log(`Mundwerk listens on ${config.host}:${config.port}`);
 });

@@ -1,0 +1,225 @@
+import type { Database } from 'better-sqlite3';
+import express, { type RequestHandler, type Response, Router } from 'express';
+import { HttpError } from './errors.ts';
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  UNKNOWN_USER_HASH,
+  createStartPassword,
+  hashPassword,
+  verifyPassword,
+} from './passwords.ts';
+import { Sessions } from './sessions.ts';
+import { LoginThrottle } from './throttle.ts';
+import { type User, Users, cleanName, nameKey } from './users.ts';
+
+export interface ApiOptions {
+  db: Database;
+  origin: string;
+  now?: () => number;
+}
+
+const currentUser = (res: Response) => res.locals.user as User;
+
+const describeSession = (user: User) => ({
+  id: user.id,
+  name: user.name,
+  isAdmin: user.is_admin === 1,
+  mustChangePassword: user.must_change_password === 1,
+});
+
+const describeUser = (user: User) => ({
+  id: user.id,
+  name: user.name,
+  isAdmin: user.is_admin === 1,
+  status: user.active === 0 ? 'locked' : user.must_change_password === 1 ? 'waiting' : 'active',
+});
+
+function readNewPassword(input: unknown): string {
+  const password = typeof input === 'string' ? input : '';
+  if ([...password].length < MIN_PASSWORD_LENGTH) {
+    throw new HttpError(400, `Das Passwort ist zu kurz. Es braucht mindestens ${MIN_PASSWORD_LENGTH} Zeichen.`);
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    throw new HttpError(400, `Das Passwort ist zu lang. Höchstens ${MAX_PASSWORD_LENGTH} Zeichen gehen.`);
+  }
+  return password;
+}
+
+/** All routes below /api except health. */
+export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
+  const users = new Users(db);
+  const sessions = new Sessions(db, now);
+  const throttle = new LoginThrottle(now);
+  const api = Router();
+
+  api.use((req, _res, next) => {
+    const reads = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    if (!reads && req.headers.origin !== origin) {
+      throw new HttpError(403, 'Diese Anfrage kam nicht aus Mundwerk. Öffne die App neu und versuch es noch einmal.');
+    }
+    next();
+  });
+
+  // Before the session check, so that a route without "await" checks the rights and
+  // acts on them in one go. Two admins can then never remove each other at once.
+  api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
+    req.body ??= {};
+    next();
+  });
+
+  api.post('/login', async (req, res) => {
+    const name = typeof req.body.name === 'string' ? req.body.name : '';
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!name.trim() || !password) throw new HttpError(400, 'Gib deinen Namen und dein Passwort ein.');
+    const wrong = new HttpError(401, 'Name oder Passwort stimmt nicht. Schau noch einmal genau hin.');
+    if (name.length > 200 || password.length > MAX_PASSWORD_LENGTH) throw wrong;
+
+    const found = users.byName(name);
+    // The same work for an unknown name, otherwise the response time would tell.
+    const matches = await throttle.guard(
+      nameKey(name),
+      req.ip ?? '',
+      async () => (await verifyPassword(password, found?.password_hash ?? UNKNOWN_USER_HASH)) && Boolean(found),
+    );
+    if (!found || !matches) throw wrong;
+
+    // Read again, an admin may have changed the account during the calculation.
+    const user = users.byId(found.id);
+    if (!user || user.password_hash !== found.password_hash) throw wrong;
+    // Only said to someone who knows the password.
+    if (user.active === 0) throw new HttpError(403, 'Dein Konto ist gesperrt. Frag in der Familie, wer die Konten verwaltet.');
+    sessions.end(req, res);
+    sessions.start(res, user.id);
+    res.json(describeSession(user));
+  });
+
+  // Works without a session too, the result is the same.
+  api.post('/logout', (req, res) => {
+    sessions.end(req, res);
+    res.status(204).end();
+  });
+
+  // Everything below needs a session.
+  const requireSession: RequestHandler = (req, res, next) => {
+    const user = sessions.resume(req, res);
+    if (!user) throw new HttpError(401, 'Melde dich bitte neu an.', { code: 'unauthenticated' });
+    res.locals.user = user;
+    next();
+  };
+  api.use(requireSession);
+
+  api.get('/session', (_req, res) => {
+    res.json(describeSession(currentUser(res)));
+  });
+
+  api.post('/password', async (req, res) => {
+    const user = currentUser(res);
+    const password = readNewPassword(req.body.password);
+    if (user.must_change_password === 1) {
+      // These sessions always come from a login with the start password moments ago,
+      // so it is not asked again. It just must not stay in use.
+      if (await verifyPassword(password, user.password_hash)) {
+        throw new HttpError(400, 'Das ist noch das Startpasswort. Denk dir ein eigenes aus.');
+      }
+    } else {
+      const current = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+      if (!current) throw new HttpError(400, 'Gib auch dein bisheriges Passwort ein.');
+      const matches = await throttle.guard(
+        nameKey(user.name),
+        req.ip ?? '',
+        async () => current.length <= MAX_PASSWORD_LENGTH && verifyPassword(current, user.password_hash),
+      );
+      if (!matches) throw new HttpError(400, 'Das bisherige Passwort stimmt nicht.');
+    }
+    const hash = await hashPassword(password);
+    // If an admin set a start password or locked the account meanwhile, that wins.
+    if (sessions.resume(req, res)?.password_hash !== user.password_hash) {
+      throw new HttpError(401, 'Melde dich bitte neu an.', { code: 'unauthenticated' });
+    }
+    users.setPassword(user.id, hash, { isStartPassword: false });
+    sessions.start(res, user.id);
+    res.json(describeSession(users.byId(user.id)!));
+  });
+
+  // Everything below needs an own password.
+  api.use((_req, res, next) => {
+    if (currentUser(res).must_change_password === 1) {
+      throw new HttpError(403, 'Leg zuerst dein eigenes Passwort fest.', { code: 'password_change_required' });
+    }
+    next();
+  });
+
+  api.use('/admin', createAdminApi(users, sessions));
+
+  api.use(() => {
+    throw new HttpError(404, 'Das gibt es hier nicht.');
+  });
+  return api;
+}
+
+function createAdminApi(users: Users, sessions: Sessions): Router {
+  const admin = Router();
+
+  const requireAdmin = (user: User | undefined) => {
+    if (user?.is_admin !== 1) {
+      throw new HttpError(403, 'Das darf nur, wer Admin ist.', { code: 'admin_required' });
+    }
+  };
+  admin.use((_req, res, next) => {
+    requireAdmin(currentUser(res));
+    next();
+  });
+
+  const findUser = (id: string): User => {
+    const user = users.byId(id);
+    if (!user) throw new HttpError(404, 'Dieses Konto gibt es nicht.');
+    return user;
+  };
+
+  admin.get('/users', (_req, res) => {
+    res.json(users.list().map(describeUser));
+  });
+
+  admin.post('/users', async (req, res) => {
+    const name = cleanName(req.body.name);
+    users.requireFreeName(name);
+    const startPassword = createStartPassword();
+    const hash = await hashPassword(startPassword);
+    // The rights may be gone after the calculation.
+    requireAdmin(sessions.resume(req, res));
+    const user = users.create(name, hash, false);
+    res.status(201).json({ user: describeUser(user), startPassword });
+  });
+
+  admin.patch('/users/:id', (req, res) => {
+    const user = findUser(req.params.id);
+    const { name, active, isAdmin } = req.body as Record<string, unknown>;
+    for (const value of [active, isAdmin]) {
+      if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, 'Diese Änderung geht so nicht.');
+    }
+    // Whoever acts here is an active admin, so there is always at least one left.
+    if (user.id === currentUser(res).id) {
+      if (active === false) throw new HttpError(400, 'Dich selbst kannst du nicht sperren.');
+      if (isAdmin === false) throw new HttpError(400, 'Dir selbst kannst du das Admin-Recht nicht entziehen.');
+    }
+    if (name !== undefined) users.rename(user.id, cleanName(name));
+    if (typeof isAdmin === 'boolean') users.setAdmin(user.id, isAdmin);
+    if (typeof active === 'boolean') users.setActive(user.id, active);
+    res.json(describeUser(findUser(user.id)));
+  });
+
+  admin.post('/users/:id/start-password', async (req, res) => {
+    const user = findUser(req.params.id);
+    if (user.id === currentUser(res).id) {
+      throw new HttpError(400, 'Dein eigenes Passwort änderst du unter „Mein Konto".');
+    }
+    const startPassword = createStartPassword();
+    const hash = await hashPassword(startPassword);
+    requireAdmin(sessions.resume(req, res));
+    users.setPassword(user.id, hash, { isStartPassword: true });
+    res.json({ user: describeUser(findUser(user.id)), startPassword });
+  });
+
+  return admin;
+}
