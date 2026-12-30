@@ -38,9 +38,14 @@ function copyImages(source: string, target: string, previous: string | undefined
   fs.mkdirSync(target, { recursive: true });
   if (!fs.existsSync(source)) return;
   for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
     const from = path.join(source, entry.name);
     const to = path.join(target, entry.name);
+    if (entry.isDirectory()) {
+      copyImages(from, to, previous && path.join(previous, entry.name));
+      continue;
+    }
+    // Better no backup than one that silently lacks something.
+    if (!entry.isFile()) throw new Error(`Cannot back up ${from}: neither a file nor a folder`);
     const stat = fs.statSync(from, { throwIfNoEntry: false });
     // Deleted since the directory was read. The app keeps running meanwhile.
     if (!stat) continue;

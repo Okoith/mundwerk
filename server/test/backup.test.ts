@@ -62,6 +62,27 @@ test('shares unchanged images between backups, also after the old one is gone', 
   assert.equal(fs.readFileSync(second, 'utf8'), 'picture');
 });
 
+test('includes images in subfolders, shares and restores them', async (t) => {
+  const { dataDir, backupDir, db, backup } = setup(t);
+  writeFiles(imagesPath(dataDir), { 'klein/2026/a.webp': 'picture' });
+  const file = 'klein/2026/a.webp';
+  const names = [await backup(day(1)), await backup(day(2))];
+  const [first, second] = names.map((name) => fs.statSync(path.join(imagesPath(path.join(backupDir, name)), file)));
+  assert.equal(first!.ino, second!.ino);
+
+  db.close();
+  fs.rmSync(imagesPath(dataDir), { recursive: true });
+  restoreBackup({ source: path.join(backupDir, names[1]!), dataDir });
+  assert.equal(fs.readFileSync(path.join(imagesPath(dataDir), file), 'utf8'), 'picture');
+});
+
+test('fails loudly on anything it cannot back up', async (t) => {
+  const { dataDir, backupDir, backup } = setup(t);
+  fs.symlinkSync('/nowhere', path.join(imagesPath(dataDir), 'link.webp'));
+  await assert.rejects(backup(day(1)), /Cannot back up .*link\.webp/);
+  assert.deepEqual(listBackups(backupDir), []);
+});
+
 test('a failed backup deletes nothing and does not count as one', async (t) => {
   const { dataDir, backupDir, db, backup } = setup(t);
   await backup(day(1));
