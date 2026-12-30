@@ -1,0 +1,258 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { cpSync } from 'node:fs';
+import path from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { config } from '../src/config.ts';
+import { openDatabase } from '../src/db.ts';
+import { startTrashCleanup } from '../src/recipes.ts';
+import { DAY, startApi } from './api-helpers.ts';
+import { tempDir } from './helpers.ts';
+
+const soup = (changes = {}) => ({
+  title: 'Mondsuppe',
+  origin: '',
+  minutes: 40,
+  basePortions: 4,
+  tags: ['Klassiker'],
+  ingredients: [
+    { amount: 0.5, unit: 'kg', name: 'Mondkartoffeln' },
+    { amount: null, unit: 'g', name: 'Sternenstaub' },
+  ],
+  steps: [{ text: 'Alles kochen.' }, { text: 'Umrühren.' }],
+  ...changes,
+});
+
+async function kitchen(t: TestContext) {
+  const api = await startApi(t);
+  const [cook, other, admin] = [
+    await api.member('Kochlöffel'),
+    await api.member('Schneebesen'),
+    await api.member('Topfdeckel', { isAdmin: true }),
+  ];
+  const put = (who: typeof cook, id: string, recipe: unknown, baseVersion: string | null = null) =>
+    who.send('PUT', `/recipes/${id}`, { baseVersion, recipe });
+  async function create(who = cook, changes = {}) {
+    const reply = await put(who, randomUUID(), soup(changes));
+    assert.equal(reply.status, 200);
+    return reply.body;
+  }
+  const count = (table: string) => api.db.prepare(`SELECT count(*) FROM ${table}`).pluck().get();
+  return { ...api, cook, other, admin, put, create, count };
+}
+
+test('a recipe comes back the way it was entered, newest first, for everyone', async (t) => {
+  const { cook, other, create, clock, db } = await kitchen(t);
+  const first = await create();
+  clock.time += 1000;
+  const second = await create(other, { title: 'Wolkenkuchen', origin: 'Oma', minutes: null });
+
+  const { body } = await other.send('GET', `/recipes/${first.id}`);
+  const { id, updatedAt, author, canEdit, ...content } = body;
+  assert.deepEqual(content, soup());
+  assert.deepEqual([author.name, canEdit], ['Kochlöffel', false]);
+  assert.equal((await cook.send('GET', `/recipes/${first.id}`)).body.canEdit, true);
+  assert.deepEqual(db.prepare('SELECT amount, unit FROM ingredients WHERE recipe_id = ? AND position = 0').get(first.id), {
+    amount: 500,
+    unit: 'g',
+  });
+  const list = (await cook.send('GET', '/recipes')).body;
+  assert.deepEqual(list.map((recipe: { id: string }) => recipe.id), [second.id, first.id]);
+  assert.equal(list[0].origin, 'Oma');
+});
+
+test('without a login or with a foreign account nothing can be read or changed', async (t) => {
+  const { cook, other, phone, create, put } = await kitchen(t);
+  const recipe = await create();
+  const stranger = phone();
+  for (const [method, path] of [['GET', '/recipes'], ['GET', `/recipes/${recipe.id}`], ['GET', '/tags'], ['PUT', `/recipes/${recipe.id}`], ['DELETE', `/recipes/${recipe.id}`]]) {
+    assert.equal((await stranger.send(method!, path!)).status, 401, `${method} ${path}`);
+  }
+  assert.equal((await put(other, recipe.id, soup({ title: 'Meins' }), recipe.updatedAt)).status, 403);
+  assert.equal((await put(other, recipe.id, soup({ title: 'Meins' }))).status, 403);
+  assert.equal((await other.send('DELETE', `/recipes/${recipe.id}`)).status, 403);
+  assert.deepEqual((await cook.send('GET', `/recipes/${recipe.id}`)).body, recipe);
+});
+
+test('an admin may edit and delete every recipe, the author stays', async (t) => {
+  const { cook, admin, create, put } = await kitchen(t);
+  const recipe = await create();
+  const changed = await put(admin, recipe.id, soup({ title: 'Mondsuppe, scharf' }), recipe.updatedAt);
+  assert.equal(changed.status, 200);
+  assert.deepEqual(changed.body.author, recipe.author);
+  assert.equal((await admin.send('DELETE', `/recipes/${recipe.id}`)).status, 204);
+  assert.equal((await cook.send('GET', `/recipes/${recipe.id}`)).status, 404);
+});
+
+test('a conflict overwrites nothing and shows the other version', async (t) => {
+  const { cook, admin, create, put } = await kitchen(t);
+  const recipe = await create();
+  const theirs = (await put(admin, recipe.id, soup({ title: 'Neue Mondsuppe' }), recipe.updatedAt)).body;
+  assert.notEqual(theirs.updatedAt, recipe.updatedAt, 'even within the same millisecond');
+
+  const mine = await put(cook, recipe.id, soup({ title: 'Meine Mondsuppe' }), recipe.updatedAt);
+  assert.equal(mine.status, 409);
+  assert.equal(mine.body.code, 'recipe_conflict');
+  assert.equal(mine.body.current.title, 'Neue Mondsuppe');
+  assert.equal((await cook.send('GET', `/recipes/${recipe.id}`)).body.title, 'Neue Mondsuppe');
+  assert.equal((await put(cook, recipe.id, soup({ title: 'Meine Mondsuppe' }), theirs.updatedAt)).status, 200);
+});
+
+test('saving twice creates one recipe, at once or after a lost answer', async (t) => {
+  const { cook, put, count } = await kitchen(t);
+  const id = randomUUID();
+  const replies = await Promise.all([put(cook, id, soup()), put(cook, id, soup()), put(cook, id, soup())]);
+  assert.deepEqual(replies.map(({ status }) => status), [200, 200, 200]);
+  assert.deepEqual([count('recipes'), count('ingredients'), count('steps')], [1, 2, 2]);
+
+  const [first] = replies;
+  const change = () => put(cook, id, soup({ minutes: 45 }), first!.body.updatedAt);
+  const changed = await change();
+  assert.deepEqual((await change()).body, changed.body);
+});
+
+test('deleted recipes are gone for everyone, only admins find them in the trash', async (t) => {
+  const { cook, other, admin, create, put, clock } = await kitchen(t);
+  const recipe = await create(cook, { tags: ['Weltraum'] });
+  assert.equal((await cook.send('DELETE', `/recipes/${recipe.id}`)).status, 204);
+
+  for (const who of [cook, other, admin]) {
+    assert.equal((await who.send('GET', `/recipes/${recipe.id}`)).status, 404);
+    assert.deepEqual((await who.send('GET', '/recipes')).body, []);
+    assert.deepEqual((await who.send('GET', '/tags')).body, []);
+  }
+  assert.equal((await put(cook, recipe.id, soup(), recipe.updatedAt)).status, 404);
+  assert.equal((await put(cook, recipe.id, soup())).status, 404);
+  assert.equal((await cook.send('DELETE', `/recipes/${recipe.id}`)).body.code, 'recipe_gone');
+  assert.equal((await cook.send('GET', '/admin/trash')).status, 403);
+  assert.equal((await cook.send('POST', `/admin/trash/${recipe.id}/restore`)).status, 403);
+
+  clock.time += 10 * DAY;
+  const [trashed] = (await admin.send('GET', '/admin/trash')).body;
+  assert.deepEqual([trashed.id, trashed.daysLeft, trashed.author.name], [recipe.id, 20, 'Kochlöffel']);
+  assert.equal((await admin.send('POST', `/admin/trash/${recipe.id}/restore`)).status, 204);
+  assert.deepEqual((await cook.send('GET', `/recipes/${recipe.id}`)).body, recipe);
+  assert.deepEqual((await admin.send('GET', '/admin/trash')).body, []);
+  assert.equal((await admin.send('POST', `/admin/trash/${recipe.id}/restore`)).status, 404);
+});
+
+test('after 30 days a deleted recipe is removed for good while the server keeps running', async (t) => {
+  const { cook, admin, create, clock, db, count } = await kitchen(t);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const log = t.mock.method(console, 'log', () => {});
+  t.after(startTrashCleanup(db, () => clock.time));
+  const recipe = await create(cook, { tags: ['Weltraum'] });
+  const variant = await create(cook, { title: 'Variante', tags: [] });
+  db.prepare('UPDATE recipes SET variant_of = ? WHERE id = ?').run(recipe.id, variant.id);
+  await cook.send('DELETE', `/recipes/${recipe.id}`);
+
+  clock.time += 30 * DAY - 1;
+  t.mock.timers.tick(60 * 60 * 1000);
+  assert.equal(count('recipes'), 2);
+  assert.equal((await admin.send('GET', '/admin/trash')).body[0].daysLeft, 1);
+
+  clock.time += 1;
+  // The cleanup has not run yet, but the time is up.
+  assert.deepEqual((await admin.send('GET', '/admin/trash')).body, []);
+  assert.equal((await admin.send('POST', `/admin/trash/${recipe.id}/restore`)).status, 404);
+  t.mock.timers.tick(60 * 60 * 1000);
+  assert.deepEqual([count('recipes'), count('ingredients'), count('steps'), count('tags')], [1, 2, 2, 0]);
+  assert.equal(db.prepare('SELECT variant_of FROM recipes').pluck().get(), null);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls.map((call) => call.arguments)), /Mondsuppe/);
+});
+
+test('a category is the same in any spelling, umlauts included', async (t) => {
+  const { cook, other, create, put } = await kitchen(t);
+  const first = await create(cook, { tags: ['Überbacken', 'Süß'] });
+  const second = await create(other, { tags: ['ÜBERBACKEN', ' überbacken ', 'U\u0308berbacken', 'süß'] });
+  assert.deepEqual(second.tags, ['Süß', 'Überbacken']);
+  assert.deepEqual((await cook.send('GET', '/tags')).body, ['Süß', 'Überbacken']);
+
+  // Nobody uses it any more, so a typo does not stay around forever.
+  await put(cook, first.id, soup({ tags: [] }), first.updatedAt);
+  await put(other, second.id, soup({ tags: ['Süß'] }), second.updatedAt);
+  assert.deepEqual((await cook.send('GET', '/tags')).body, ['Süß']);
+});
+
+test('the server refuses what does not fit, and keeps the old version whole', async (t) => {
+  const { cook, create, put, db, count } = await kitchen(t);
+  const recipe = await create();
+  const line = { amount: 1, unit: 'g', name: 'Mehl' };
+  const wrong: Record<string, object> = {
+    'no title': { title: '  ' },
+    'title too long': { title: 'x'.repeat(121) },
+    'title is no text': { title: { $ne: 1 } },
+    'origin too long': { origin: 'x'.repeat(61) },
+    'no portions': { basePortions: 0 },
+    'too many portions': { basePortions: 21 },
+    'half a portion': { basePortions: 1.5 },
+    'minutes as text': { minutes: '30' },
+    'negative minutes': { minutes: -1 },
+    'spoons': { ingredients: [{ ...line, unit: 'EL' }] },
+    'cups': { ingredients: [{ ...line, unit: 'Tasse' }] },
+    'amount as text': { ingredients: [{ ...line, amount: '1' }] },
+    'amount zero': { ingredients: [{ ...line, amount: 0 }] },
+    'amount too large': { ingredients: [{ ...line, amount: 100001 }] },
+    'amount without a name': { ingredients: [{ ...line, name: '' }] },
+    'too many ingredients': { ingredients: Array(101).fill(line) },
+    'ingredients are no list': { ingredients: 'Mehl' },
+    'too many steps': { steps: Array(61).fill({ text: 'Rühren' }) },
+    'step too long': { steps: [{ text: 'x'.repeat(2001) }] },
+    'too many categories': { tags: Array.from({ length: 13 }, (_, index) => `Kategorie ${index}`) },
+    'category too long': { tags: ['x'.repeat(25)] },
+  };
+  for (const [name, changes] of Object.entries(wrong)) {
+    const reply = await put(cook, recipe.id, soup(changes), recipe.updatedAt);
+    assert.equal(reply.status, 400, name);
+    assert.ok(reply.body.error, name);
+  }
+  assert.equal((await put(cook, 'keine-id', soup())).status, 400);
+  assert.equal((await cook.send('PUT', `/recipes/${randomUUID()}`, { baseVersion: 5, recipe: soup() })).status, 400);
+  assert.equal((await cook.send('PUT', `/recipes/${randomUUID()}`)).status, 400);
+  assert.equal((await put(cook, randomUUID(), soup({ steps: [{ text: 'x'.repeat(700_000) }] }))).status, 413);
+  assert.deepEqual((await cook.send('GET', `/recipes/${recipe.id}`)).body, recipe);
+
+  // Fails half way through writing.
+  db.exec(`CREATE TRIGGER broken BEFORE INSERT ON steps BEGIN SELECT RAISE(ABORT, 'full'); END`);
+  t.mock.method(console, 'error', () => {});
+  assert.equal((await put(cook, recipe.id, soup({ title: 'Halb' }), recipe.updatedAt)).status, 500);
+  assert.equal((await put(cook, randomUUID(), soup())).status, 500);
+  assert.deepEqual((await cook.send('GET', `/recipes/${recipe.id}`)).body, recipe);
+  assert.equal(count('recipes'), 1);
+});
+
+test('the largest allowed recipe fits, empty lines disappear', async (t) => {
+  const { create } = await kitchen(t);
+  const large = await create(undefined, {
+    title: 'ß'.repeat(120),
+    ingredients: Array(100).fill({ amount: 1, unit: 'Stück', name: '€'.repeat(120) }),
+    steps: Array(60).fill({ text: '€'.repeat(2000) }),
+  });
+  assert.deepEqual([large.ingredients.length, large.steps.length], [100, 60]);
+  const small = await create(undefined, {
+    minutes: null,
+    tags: [],
+    ingredients: [{ amount: null, unit: 'g', name: ' ' }, { amount: null, unit: 'g', name: ' Salz \n fein ' }],
+    steps: [{ text: ' ' }, { text: ' Erst so.\r\nDann so. ' }],
+  });
+  assert.deepEqual(small.ingredients, [{ amount: null, unit: 'g', name: 'Salz fein' }]);
+  assert.deepEqual(small.steps, [{ text: 'Erst so.\nDann so.' }]);
+});
+
+test('a database with accounts from step 1.2 keeps them', (t) => {
+  const dataDir = tempDir(t);
+  const before = tempDir(t);
+  cpSync(path.join(config.migrationsDir, '001-accounts.sql'), path.join(before, '001-accounts.sql'));
+  const old = openDatabase(dataDir, before).db;
+  old
+    .prepare('INSERT INTO users (id, name, name_key, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run('1', 'Ärmel', 'ärmel', 'hash', '2026-01-01T00:00:00.000Z');
+  const accounts = old.prepare('SELECT * FROM users').all();
+  old.close();
+
+  const { db, applied } = openDatabase(dataDir, config.migrationsDir);
+  assert.deepEqual(applied, ['002-recipes.sql']);
+  assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
+  assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
+  db.close();
+});

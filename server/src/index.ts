@@ -1,9 +1,12 @@
 import { createApp } from './app.ts';
 import { config } from './config.ts';
 import { openDatabase } from './db.ts';
+import { startTrashCleanup } from './recipes.ts';
 
 const { db, applied } = openDatabase(config.dataDir, config.migrationsDir);
 console.log(applied.length > 0 ? `Migrations applied: ${applied.join(', ')}` : 'Database is up to date');
+
+const stopTrashCleanup = startTrashCleanup(db);
 
 const server = createApp({
   db,
@@ -15,6 +18,7 @@ const server = createApp({
 });
 
 function shutdown() {
+  stopTrashCleanup();
   // Closing the database last folds the WAL back into the main file.
   server.close(() => {
     db.close();
