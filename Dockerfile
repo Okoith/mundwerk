@@ -1,0 +1,23 @@
+FROM node:26.15.1-trixie-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --no-audit --no-fund
+COPY client client
+RUN npm run build
+
+FROM node:26.15.1-trixie-slim AS dependencies
+WORKDIR /app
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
+FROM node:26.15.1-trixie-slim
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001 DATA_DIR=/data
+WORKDIR /app
+COPY package.json ./
+COPY --from=dependencies /app/node_modules node_modules
+COPY server server
+COPY --from=build /app/client/dist client/dist
+# The image brings this user along, it is called "node".
+USER 1000:1000
+EXPOSE 3001
+CMD ["node", "server/src/index.ts"]

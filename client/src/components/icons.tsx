@@ -1,0 +1,66 @@
+import type { ReactNode } from 'react';
+
+interface IconProps {
+  size?: number;
+}
+
+// Shapes from design/mockup.dc.html, each with the viewBox it was drawn in.
+function lineIcon(viewBox: number, strokeWidth: number, shape: ReactNode) {
+  return function Icon({ size = 25 }: IconProps) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${viewBox} ${viewBox}`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {shape}
+      </svg>
+    );
+  };
+}
+
+export const HomeIcon = lineIcon(25, 2.2, <path d="M4 11.5 12.5 4l8.5 7.500V21H4v-9.500ZM10 21v-6h5v6" />);
+
+export const SearchIcon = lineIcon(
+  25,
+  2.2,
+  <>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m16 16 5 5" />
+  </>,
+);
+
+export const BasketIcon = lineIcon(25, 2.2, <path d="M3.5 10h18l-2 11h-14l-2-11ZM8 10l3-6M17 10l-3-6" />);
+
+export const HeartIcon = lineIcon(
+  24,
+  2.2,
+  <path d="M12 20S3.5 15 3.5 9A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8.5 2C20.5 15 12 20 12 20Z" />,
+);
+
+export const MicrophoneIcon = lineIcon(
+  38,
+  3.4,
+  <>
+    <rect x="13.5" y="4" width="11" height="19" rx="5.5" fill="currentColor" />
+    <path d="M7.5 18.500a11.5 11.5 0 0 0 23 0M19 30v5" />
+  </>,
+);
+
+export function Logo() {
+  return (
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <path
+        className="fill-kuerbis"
+        d="M3 13C3 6.5 8 2.5 15 2.500S27 6.5 27 13 22 23.5 15 23.500c-1.3 0-2.5-.1-3.7-.4L5 27l1.2-6.200C4.2 19 3 16.3 3 13Z"
+      />
+      <path className="fill-creme" d="M8.5 12.500h13c0 4-2.7 6.5-6.5 6.500s-6.5-2.5-6.5-6.500Z" />
+    </svg>
+  );
+}
