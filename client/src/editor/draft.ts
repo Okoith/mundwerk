@@ -1,4 +1,4 @@
-import { type RecipeContent, sameContent } from '../../../shared/recipe.ts';
+import { type RecipeContent, describeOrigin, sameContent } from '../../../shared/recipe.ts';
 import { type Form, emptyForm, photosOf, readForm } from './form.ts';
 
 /** Unsaved input. Kept on the phone until it is saved or discarded. */
@@ -40,7 +40,8 @@ export function draftStore(userId: string, recipe: string): DraftStore {
         const draft = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
         if (typeof draft?.id !== 'string' || !draft.form) return null;
         // An older version of the app may not have known all fields.
-        const form = { ...emptyForm(), ...draft.form };
+        const { origin, ...known } = draft.form as Form & { origin?: string };
+        const form = { ...emptyForm(), ...known, description: known.description ?? describeOrigin(origin) };
         const steps = form.steps.map((step) => ({ ...step, photo: step.photo ?? null }));
         return { ...draft, form: { ...form, steps }, sent: draft.sent ?? [] };
       } catch {

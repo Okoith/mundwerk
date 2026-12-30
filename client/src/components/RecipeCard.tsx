@@ -3,11 +3,11 @@ import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { useSession } from '../session.tsx';
 import { Cover } from './Photo.tsx';
 
-/** "Von Oma · 45 Minuten" */
+/** "Von dir · 45 Minuten" */
 export function RecipeMeta({ recipe }: { recipe: RecipeSummary }) {
   const { id } = useSession();
-  const { origin, author, minutes } = recipe;
-  const source = origin || (author.id === id ? 'dir' : author.name);
+  const { author, minutes } = recipe;
+  const source = author.id === id ? 'dir' : author.name;
   return (
     <>
       Von {source}

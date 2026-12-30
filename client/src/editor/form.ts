@@ -24,7 +24,7 @@ export interface StepRow {
 /** What is in the fields, valid or not. */
 export interface Form {
   title: string;
-  origin: string;
+  description: string;
   minutes: string;
   portions: number;
   tags: string[];
@@ -41,7 +41,7 @@ const savedPhoto = (imageId: string | null): Photo | null => (imageId ? { key: n
 
 export const emptyForm = (): Form => ({
   title: '',
-  origin: '',
+  description: '',
   minutes: '',
   portions: 4,
   tags: [],
@@ -52,7 +52,7 @@ export const emptyForm = (): Form => ({
 
 export const toForm = (recipe: RecipeContent): Form => ({
   title: recipe.title,
-  origin: recipe.origin,
+  description: recipe.description,
   minutes: recipe.minutes === null ? '' : String(recipe.minutes),
   portions: recipe.basePortions,
   tags: recipe.tags,
@@ -76,7 +76,7 @@ export function readForm(form: Form): RecipeContent {
   }
   return parseRecipe({
     title: form.title,
-    origin: form.origin,
+    description: form.description,
     minutes: minutes ? Number(minutes) : null,
     basePortions: form.portions,
     tags: form.tags,
@@ -95,7 +95,7 @@ export function sameForm(a: Form, b: Form): boolean {
   // An untouched row is not worth asking about.
   const comparable = ({ ingredients, steps, ...rest }: Form) =>
     JSON.stringify([
-      [rest.title, rest.origin, rest.minutes, rest.portions, rest.tags, photoName(rest.cover)],
+      [rest.title, rest.description, rest.minutes, rest.portions, rest.tags, photoName(rest.cover)],
       ingredients.filter(({ amount, name }) => amount || name).map(({ amount, unit, name }) => [amount, unit, name]),
       steps.filter(({ text, photo }) => text || photo).map(({ text, photo }) => [text, photoName(photo)]),
     ]);

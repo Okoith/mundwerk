@@ -212,9 +212,12 @@ function createRecipeApi(recipes: Recipes): Router {
     if (!isId(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
       throw new HttpError(400, 'Das Rezept kam unvollständig an. Versuch es noch einmal.');
     }
-    // An app from before 1.5.0 would silently remove every photo.
-    if (recipes.hasImages(id) && !Object.hasOwn(Object(recipe), 'coverImageId')) {
-      throw new HttpError(400, 'Dieses Rezept hat Fotos. Lade dafür zuerst unter „Mein Konto“ die neue Version. Deine Eingaben bleiben da.');
+    // An app from before 1.5.0 knows no photos, one from before 1.5.1 no description.
+    const saved = recipes.richParts(id);
+    const knows = (field: string) => Object.hasOwn(Object(recipe), field);
+    const lost = saved.hasImages && !knows('coverImageId') ? 'Fotos' : saved.hasDescription && !knows('description') ? 'eine Beschreibung' : '';
+    if (lost) {
+      throw new HttpError(400, `Dieses Rezept hat ${lost}. Lade dafür zuerst unter „Mein Konto“ die neue Version. Deine Eingaben bleiben da.`);
     }
     try {
       res.json(recipes.save(id, baseVersion, parseRecipe(recipe), currentUser(res)));

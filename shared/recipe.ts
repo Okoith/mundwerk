@@ -3,7 +3,7 @@ import { type Amount, checkAmount, isUnit } from './amounts.ts';
 
 export const LIMITS = {
   title: 120,
-  origin: 60,
+  description: 500,
   minutes: 10_000,
   portions: 20,
   ingredients: 100,
@@ -30,7 +30,8 @@ export interface Step {
 /** Everything a person can edit. */
 export interface RecipeContent {
   title: string;
-  origin: string;
+  /** May be empty and have several lines. */
+  description: string;
   minutes: number | null;
   basePortions: number;
   tags: string[];
@@ -42,7 +43,6 @@ export interface RecipeContent {
 export interface RecipeSummary {
   id: string;
   title: string;
-  origin: string;
   minutes: number | null;
   coverImageId: string | null;
   tags: string[];
@@ -105,6 +105,16 @@ function readImage(value: unknown, field: string): string | null {
   return value;
 }
 
+/**
+ * Until version 1.5.0 a recipe had a field for whom it is from. The migration does the
+ * same with what was saved, this is for drafts and for apps that are not updated yet.
+ */
+export function describeOrigin(origin: unknown): string {
+  const text = typeof origin === 'string' ? origin.trim() : '';
+  if (!text) return '';
+  return /^von /i.test(text) ? `V${text.slice(1)}` : `Von ${text}`;
+}
+
 /** Cleans up and checks a recipe. Empty lines are dropped, everything else must fit. */
 export function parseRecipe(input: unknown): RecipeContent {
   const data = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
@@ -148,7 +158,13 @@ export function parseRecipe(input: unknown): RecipeContent {
 
   return {
     title,
-    origin: readText(data.origin ?? '', 'origin', 'Die Herkunft', LIMITS.origin),
+    description: readText(
+      data.description ?? describeOrigin(data.origin),
+      'description',
+      'Die Beschreibung',
+      LIMITS.description,
+      true,
+    ),
     minutes: data.minutes == null ? null : readWholeNumber(data.minutes, 'minutes', 'Die Dauer', LIMITS.minutes),
     basePortions: readWholeNumber(data.basePortions, 'portions', 'Die Portionenzahl', LIMITS.portions),
     tags: [...tags.values()],
@@ -163,7 +179,8 @@ export function sameContent(a: RecipeContent, b: RecipeContent): boolean {
   const comparable = (recipe: RecipeContent) =>
     JSON.stringify([
       recipe.title,
-      recipe.origin,
+      // Noted on the phone by a version that had another field.
+      recipe.description ?? describeOrigin((recipe as { origin?: unknown }).origin),
       recipe.minutes,
       recipe.basePortions,
       recipe.tags.map(textKey).sort(),

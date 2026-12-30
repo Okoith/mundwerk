@@ -1,11 +1,11 @@
 import type { Database } from 'better-sqlite3';
 import { searchTerms, searchText } from '../../shared/search.ts';
 
-const COLUMNS = ['title', 'origin', 'ingredients', 'tags', 'author'] as const;
+const COLUMNS = ['title', 'description', 'ingredients', 'tags', 'author'] as const;
 type Entry = Record<'id' | (typeof COLUMNS)[number], string>;
 
 const SELECT = `
-  SELECT recipes.id, title, origin, users.name AS author,
+  SELECT recipes.id, title, description, users.name AS author,
     coalesce((SELECT group_concat(name, ' ') FROM ingredients WHERE recipe_id = recipes.id), '') AS ingredients,
     coalesce((SELECT group_concat(name, ' ') FROM recipe_tags JOIN tags ON tags.id = tag_id WHERE recipe_id = recipes.id), '') AS tags
   FROM recipes JOIN users ON users.id = author_id`;

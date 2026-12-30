@@ -20,7 +20,7 @@ async function kitchen(t: TestContext) {
     api.clock.time += 1000;
     const id = ids.get(title) ?? randomUUID();
     ids.set(title, id);
-    const recipe = { title, origin: '', minutes: null, basePortions: 4, tags: [], coverImageId: null, ingredients: [], steps: [], ...more };
+    const recipe = { title, description: '', minutes: null, basePortions: 4, tags: [], coverImageId: null, ingredients: [], steps: [], ...more };
     const reply = await who.send('PUT', `/recipes/${id}`, { baseVersion, recipe });
     assert.equal(reply.status, 200);
     return reply.body;
@@ -35,9 +35,9 @@ async function kitchen(t: TestContext) {
 
 const ingredient = (name: string) => ({ amount: null, unit: 'g', name });
 
-test('finds dish, ingredient, category, origin and author, also parts of words', async (t) => {
+test('finds dish, ingredient, category, description and author, also parts of words', async (t) => {
   const { save, search, other } = await kitchen(t);
-  await save('Käsekuchen', { origin: 'Tante Übermut', tags: ['Süßes'], ingredients: [ingredient('Magerquark')] });
+  await save('Käsekuchen', { description: 'Von Tante\nÜbermut', tags: ['Süßes'], ingredients: [ingredient('Magerquark')] });
   await save('Eiersalat', { ingredients: [ingredient('Schnittlauch'), ingredient('Öl')] }, other);
 
   for (const query of ['Kuchen', 'KUCHEN', 'käse', 'kase', 'Kaese', 'KÄSEKUCHEN', 'quark', 'süß', 'suess', 'sues', 'übermut', 'uebermut', 'Löffel', 'loeffel', 'jorg']) {
@@ -117,7 +117,7 @@ test('a database with recipes from step 1.3 keeps them and makes them searchable
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql']);
+  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql', '007-description.sql']);
   createApp({ db, dataDir, clientDir: tempDir(t), origin: 'https://mundwerk.test' });
   assert.deepEqual(db.prepare('SELECT title, minutes, cover_image_id FROM recipes').all(), [{ title: 'Käsekuchen', minutes: 60, cover_image_id: null }]);
   assert.deepEqual(db.prepare('SELECT text, image_id FROM steps').all(), [{ text: 'Backen.', image_id: null }]);
