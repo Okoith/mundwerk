@@ -4,6 +4,7 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { ButtonLink } from '../components/Button.tsx';
+import { UpdateNotice } from '../components/Update.tsx';
 import { RecipeCard } from '../components/RecipeCard.tsx';
 import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { useSession } from '../session.tsx';
@@ -48,6 +49,7 @@ export function HomePage() {
       </header>
 
       <section className="mx-auto max-w-2xl px-seite pt-6 pb-7">
+        <UpdateNotice />
         <h2 className="mb-3 text-[23px] leading-tight">Zuletzt dazugekommen</h2>
         {!recipes ? (
           <LoadState error={error} onRetry={load} />

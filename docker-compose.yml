@@ -3,7 +3,11 @@ name: mundwerk
 
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # Set by scripts/deploy.sh. Without it the app shows only its version number.
+        MUNDWERK_COMMIT: ${MUNDWERK_COMMIT:-}
     image: mundwerk:local
     restart: unless-stopped
     init: true

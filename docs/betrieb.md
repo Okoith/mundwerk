@@ -32,11 +32,12 @@ Container läuft:
 install -d -o 1000 -g 1000 -m 700 /opt/mundwerk/data
 ```
 
-Bauen und starten. Das Bauen belastet den Server kurz, also nicht gerade dann, wenn auf
+Bauen und starten. `MUNDWERK_COMMIT` erscheint in der App unter „Mein Konto" hinter der
+Versionsnummer. Fehlt es, steht dort nur die Nummer. Das Bauen belastet den Server kurz, also nicht gerade dann, wenn auf
 DCW viel los ist:
 
 ```bash
-cd /opt/mundwerk && docker compose build
+cd /opt/mundwerk && MUNDWERK_COMMIT=$(git rev-parse --short=7 HEAD) docker compose build
 ```
 
 ```bash
@@ -159,19 +160,20 @@ cd /opt/mundwerk && git rev-parse --short HEAD && git pull --ff-only
 Die angezeigte Nummer ist der bisherige Stand. Notiere sie, falls du zurück musst.
 
 ```bash
-cd /opt/mundwerk && docker compose build && docker compose up -d --wait
+cd /opt/mundwerk && MUNDWERK_COMMIT=$(git rev-parse --short=7 HEAD) docker compose build && docker compose up -d --wait
 ```
 
 Bis zum Neustart läuft die alte Version weiter. Datenbankänderungen macht die App beim
-Start selbst. Auf den Handys erscheint die neue Version, sobald die App einmal ganz
-geschlossen und wieder geöffnet wurde.
+Start selbst. Auf den Handys erscheint auf der Startseite „Neue Version da". Wer nicht auf
+„Jetzt laden" tippt, bekommt sie, sobald die App einmal ganz geschlossen und wieder geöffnet
+wurde. Welche Version ein Handy benutzt, steht dort unten in „Mein Konto".
 
 ### Zurück zur alten Version
 
 `NUMMER` ist der notierte Stand:
 
 ```bash
-cd /opt/mundwerk && git checkout NUMMER && docker compose build && docker compose up -d --wait
+cd /opt/mundwerk && git checkout NUMMER && MUNDWERK_COMMIT=$(git rev-parse --short=7 HEAD) docker compose build && docker compose up -d --wait
 ```
 
 Steht im Protokoll `Database is newer than this app version`, hat das Update die Datenbank

@@ -75,8 +75,8 @@ Hinweise:
 ### Mengen und Einheiten
 
 - Erlaubt sind genau: `g`, `kg`, `ml`, `l`, `Stück`, `Prise`, `Bund`, `Zehe`,
-  `Scheibe`, `Dose`, `Packung`.
-- **Keine Ess- oder Teelöffel, keine Tassen, keine angloamerikanischen Einheiten.**
+  `Scheibe`, `Dose`, `Packung`, `Esslöffel`, `Kochlöffel`.
+- **Keine Teelöffel, keine Tassen, keine angloamerikanischen Einheiten.**
 - Gespeichert wird immer in `g` und `ml`. Ab 1000 zeigt die App `kg` und `l`.
 - Umrechnung: `Menge × gewählte Portionen ÷ base_portions`. Bei den
   ursprünglichen Portionen erscheint die Menge genau wie eingegeben. Umgerechnete
@@ -160,6 +160,18 @@ Erreichbar über einen runden Knopf mit dem Anfangsbuchstaben, oben rechts auf d
 Startseite. Für alle: eigenes Passwort ändern, abmelden. Admins sehen hier zusätzlich
 „Verwaltung".
 
+Ganz unten für alle:
+- **Version** der geladenen Oberfläche, zum Beispiel „Version 1.3.1 (ca79f0b)". Die Nummer
+  steht in `package.json` und folgt der Baustufe, dahinter der Commit auf dem Server.
+  Fehlt der Commit beim Bauen, steht nur die Nummer da.
+- **„Nach Update suchen"** prüft den Service Worker, lädt die neue Version, aktiviert sie und
+  startet neu. Die App sagt, ob sie lädt, schon aktuell ist, keine Verbindung hat oder etwas
+  schiefging. Wer die Seite währenddessen verlässt, wird nicht unterbrochen.
+
+Wartet eine neue Version, steht auf der Startseite „Neue Version da" mit „Jetzt laden". Die
+App lädt nie von selbst neu, und im Editor erscheint kein Hinweis. Beim Zurückkehren in die
+App sucht sie höchstens einmal pro Stunde. Anmeldung und ungespeicherte Eingaben bleiben.
+
 ### Verwaltung (nicht im Mockup, nur Admin)
 Eine Übersicht mit einer Karte je Bereich. Ein Bereich erscheint erst, wenn er
 funktioniert. Keine Schalter ohne Wirkung.
@@ -236,8 +248,8 @@ Regeln für den Prompt:
 - Füllwörter und Versprecher auflösen. „40, nee, 60 Milliliter" wird 60 ml.
 - **Nichts erfinden.** Fehlt eine Menge, bleibt sie leer und es gibt eine Rückfrage.
 - Vermutete Hörfehler korrigieren **und** als Rückfrage zeigen: „Meintest du Senf?"
-- Löffelmaße in ml umrechnen (Esslöffel 15 ml, Teelöffel 5 ml) und bei festen
-  Zutaten als Rückfrage kennzeichnen.
+- Esslöffel und Kochlöffel bleiben als Einheit. Teelöffel in ml umrechnen (5 ml) und bei
+  festen Zutaten als Rückfrage kennzeichnen.
 - Keine Portionen genannt: 4 vorschlagen und nachfragen.
 - Vorhandene Kategorien bevorzugen und einheitliche Zutatennamen verwenden, damit
   die Einkaufsliste zusammenzählen kann.

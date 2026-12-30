@@ -50,6 +50,11 @@ YAML
 chmod 755 "$work"
 cd "$work"
 
+step "Version in the app"
+version="$(docker run --rm mundwerk:local node -p 'require("./package.json").version')"
+shown="$(docker run --rm mundwerk:local sh -c "grep -rhoE '$version( \([0-9a-f]{7}\))?' client/dist/assets | head -n 1")"
+expect "number and commit" "$shown" "$version${MUNDWERK_COMMIT:+ ($MUNDWERK_COMMIT)}"
+
 step "Missing data folder"
 if docker compose up -d --no-build app > /dev/null 2>&1; then expect "start is refused" started refused; fi
 [[ ! -e data ]] || expect "Docker did not create the folder" created missing

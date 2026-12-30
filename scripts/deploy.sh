@@ -75,7 +75,7 @@ main() {
   docker tag "$image" "$previous"
   git merge --quiet --ff-only origin/main || give_up "git merge hat nicht geklappt. Wurde auf dem Server etwas geändert?"
 
-  if ! docker compose build --quiet; then
+  if ! MUNDWERK_COMMIT="$(git rev-parse --short=7 HEAD)" docker compose build --quiet; then
     git reset --quiet --keep "$old"
     docker tag "$previous" "$image"
     give_up "Bauen von ${new:0:7} hat nicht geklappt. Die App läuft unverändert mit ${old:0:7}."
