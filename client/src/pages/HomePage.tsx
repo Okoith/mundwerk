@@ -82,7 +82,7 @@ function FilteredRecipes({ recipes }: { recipes: RecipeSummary[] }) {
         <div
           role="group"
           aria-label="Kategorien"
-          className="-mx-seite mb-4 flex gap-2 overflow-x-auto px-seite py-1 [scrollbar-width:none] sm:flex-wrap"
+          className="bleed-seite mb-4 flex gap-2 overflow-x-auto px-seite py-1 [scrollbar-width:none] sm:flex-wrap"
         >
           <Chip label="Alle" pressed={chosen.length === 0} onClick={() => choose([])} />
           {all.map((tag) => {

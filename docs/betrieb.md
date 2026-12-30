@@ -216,8 +216,7 @@ eine Kopie woanders. Das ist in `SPEC.md`, Abschnitt 9, noch offen.
 Fotos liegen in `/opt/mundwerk/data/images`, je Foto zwei Dateien. In
 `/opt/mundwerk/data/uploads` liegt nur, was gerade hochgeladen wird. Der Ordner wird bei jedem
 Start geleert und nicht gesichert. Fotos, die 30 Tage lang kein Rezept nutzt, löscht die App.
-Auch in den Backups belegt ein Foto den Platz nur einmal, solange es sich dabei um dieselbe
-Festplatte handelt. Wie viel Platz alles braucht:
+Alle Backups zusammen brauchen den Platz für ein Foto nur einmal. Wie viel es insgesamt ist:
 
 ```bash
 du -sh /opt/mundwerk/data/images /var/backups/mundwerk
