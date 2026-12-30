@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { findSuggestions, parseIngredients } from '../../client/src/editor/suggestions.ts';
+import { findSuggestions, prepareSuggestions } from '../../client/src/editor/suggestions.ts';
+import { parseIngredients } from '../../shared/ingredient-list.ts';
 
-const known = parseIngredients(readFileSync(new URL('../../daten/zutaten.csv', import.meta.url), 'utf8'));
+const known = prepareSuggestions(parseIngredients(readFileSync(new URL('../../daten/zutaten.csv', import.meta.url), 'utf8')));
 const names = (typed: string) => findSuggestions(known, typed).map(({ name }) => name);
 
 test('suggests ingredients, the frequent ones first', () => {
