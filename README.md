@@ -2,12 +2,32 @@
 
 Rezepte-App für die Familie: Du erzählst dein Rezept, Mundwerk schreibt es auf.
 
-**Stand:** Planung abgeschlossen, die Umsetzung hat noch nicht begonnen.
+**Stand:** Stufe 1.1, das Gerüst. Die App lässt sich installieren, hat aber noch keinen Inhalt.
 
 - [SPEC.md](SPEC.md): Funktionen, Datenmodell, Baustufen
 - [CLAUDE.md](CLAUDE.md): Regeln für die Arbeit am Code
 - [design/](design/README.md): Aussehen, Farben, Bildschirmfotos
+- [docs/betrieb.md](docs/betrieb.md): Installation, Update, Backup auf dem Server
 - `sprachtest/`: Testseiten für Spracherkennung und Aufnahme im Browser
 - `whispertest/`: Messung der Spracherkennung auf dem Server
+
+## Entwickeln
+
+Node.js 26 (siehe `.nvmrc`), dann `npm ci`. In zwei Fenstern:
+
+```bash
+npm run dev:server
+```
+
+```bash
+npm run dev:client
+```
+
+| Befehl | Zweck |
+|---|---|
+| `npm test` | Servertests |
+| `npm run typecheck` | Typen prüfen |
+| `npm run test:e2e` | Oberfläche in Chromium, vorher einmal `npx playwright install chromium` |
+| `docker compose build && sudo scripts/test-container.sh` | Start, Migration, Backup und Zurückspielen mit echten Containern |
 
 <img src="design/bilder/01-start.png" width="240" alt="Startseite"> <img src="design/bilder/02-rezept.png" width="240" alt="Rezeptansicht"> <img src="design/bilder/07-pruefen.png" width="240" alt="Eingesprochenes Rezept prüfen">

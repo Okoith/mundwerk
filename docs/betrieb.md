@@ -1,0 +1,186 @@
+# Betrieb
+
+Für Debian 13, alle Befehle als `root`. Die App liegt in `/opt/mundwerk`, ihre Daten in
+`/opt/mundwerk/data`, die Backups in `/var/backups/mundwerk`.
+
+nginx, Zertifikat und Hinweisseite sind fertig und werden hier nicht angefasst. Nichts in
+dieser Anleitung ändert etwas an DCW.
+
+## Erstinstallation
+
+Voraussetzungen prüfen. Docker muss mindestens Version 25 sein, und Port 3001 muss frei
+sein, der letzte Befehl zeigt dann nichts an:
+
+```bash
+docker --version && docker compose version && git --version
+```
+
+```bash
+ss -ltnp | grep ':3001 '
+```
+
+App holen:
+
+```bash
+git clone https://github.com/Okoith/mundwerk.git /opt/mundwerk
+```
+
+Datenordner anlegen. Er gehört dem Benutzer mit der uid 1000, unter dem die App im
+Container läuft:
+
+```bash
+install -d -o 1000 -g 1000 -m 700 /opt/mundwerk/data
+```
+
+Bauen und starten. Das Bauen belastet den Server kurz, also nicht gerade dann, wenn auf
+DCW viel los ist:
+
+```bash
+cd /opt/mundwerk && docker compose build
+```
+
+```bash
+cd /opt/mundwerk && docker compose up -d --wait
+```
+
+Prüfen, zuerst direkt, dann über nginx. Beide Male muss `{"status":"ok"}` kommen:
+
+```bash
+curl -s http://127.0.0.1:3001/api/health
+```
+
+```bash
+curl -s https://mundwerk.okoith.de/api/health
+```
+
+Prüfen, ob nginx eigene Sicherheitsregeln ergänzt. Es soll genau eine Zeile erscheinen.
+Bei zweien gelten beide zugleich, dann die aus nginx entfernen:
+
+```bash
+curl -sI https://mundwerk.okoith.de/ | grep -i content-security-policy
+```
+
+Nächtliches Backup um 3:40 Uhr einschalten:
+
+```bash
+cp /opt/mundwerk/scripts/systemd/mundwerk-backup.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now mundwerk-backup.timer
+```
+
+Einmal sofort auslösen und das Ergebnis ansehen:
+
+```bash
+systemctl start mundwerk-backup.service && journalctl -u mundwerk-backup.service -n 5 --no-pager && ls /var/backups/mundwerk
+```
+
+Eine `.env` ist nur nötig, wenn Zielordner oder Aufbewahrung der Backups anders sein
+sollen. Die Vorlage ist `.env.example`.
+
+## Update
+
+Erst sichern, dann den neuen Stand holen, bauen und starten:
+
+```bash
+/opt/mundwerk/scripts/backup.sh
+```
+
+```bash
+cd /opt/mundwerk && git rev-parse --short HEAD && git pull --ff-only
+```
+
+Die angezeigte Nummer ist der bisherige Stand. Notiere sie, falls du zurück musst.
+
+```bash
+cd /opt/mundwerk && docker compose build && docker compose up -d --wait
+```
+
+Bis zum Neustart läuft die alte Version weiter. Datenbankänderungen macht die App beim
+Start selbst. Auf den Handys erscheint die neue Version, sobald die App einmal ganz
+geschlossen und wieder geöffnet wurde.
+
+### Zurück zur alten Version
+
+`NUMMER` ist der notierte Stand:
+
+```bash
+cd /opt/mundwerk && git checkout NUMMER && docker compose build && docker compose up -d --wait
+```
+
+Steht im Protokoll `Database is newer than this app version`, hat das Update die Datenbank
+geändert. Dann zusätzlich das Backup von vor dem Update zurückspielen, siehe unten.
+
+Vor dem nächsten Update wieder auf den Hauptzweig wechseln:
+
+```bash
+cd /opt/mundwerk && git checkout main
+```
+
+## Backup
+
+Gesichert werden Datenbank und Bilder. Es klappt mit laufender und mit gestoppter App,
+nur Docker muss laufen und das Image muss gebaut sein. Backups, die älter als 14 Tage
+sind, löscht das Skript erst, wenn das neue fertig und geprüft ist.
+
+Von Hand auslösen:
+
+```bash
+/opt/mundwerk/scripts/backup.sh
+```
+
+Nachsehen, wann das nächste läuft und ob das letzte geklappt hat:
+
+```bash
+systemctl list-timers mundwerk-backup.timer
+```
+
+```bash
+systemctl status mundwerk-backup.service --no-pager
+```
+
+Schlägt ein Backup fehl, meldet sich niemand von selbst. Schau gelegentlich nach.
+
+**Die Backups liegen auf demselben Server.** Gegen einen Ausfall des Servers hilft nur
+eine Kopie woanders. Das ist in `SPEC.md`, Abschnitt 9, noch offen.
+
+## Zurückspielen
+
+Vorhandene Backups zeigen. Die Zeiten sind in UTC, also im Winter eine und im Sommer zwei
+Stunden früher als hier:
+
+```bash
+/opt/mundwerk/scripts/restore.sh
+```
+
+Eins davon zurückspielen, `NAME` ist zum Beispiel `2026-12-30T02-40-00Z`:
+
+```bash
+/opt/mundwerk/scripts/restore.sh NAME
+```
+
+Das Skript prüft das Backup, fragt nach, hält die App an, tauscht die Daten und startet
+sie wieder. Der bisherige Stand geht nicht verloren, er liegt danach in
+`/opt/mundwerk/data/vor-restore-…`. Diesen Ordner löschst du selbst, wenn alles stimmt.
+
+## Wenn etwas nicht geht
+
+Zustand und Protokoll ansehen:
+
+```bash
+cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
+```
+
+| Anzeichen | Ursache und Abhilfe |
+|---|---|
+| Hinweisseite mit Status 503 | Die App antwortet nicht. Protokoll ansehen, dann `docker compose up -d --wait`. |
+| `bind source path does not exist` | Der Datenordner fehlt, siehe Erstinstallation. |
+| `SQLITE_CANTOPEN` oder `EACCES` | Der Datenordner gehört dem falschen Benutzer: `chown -R 1000:1000 /opt/mundwerk/data` |
+| Die App öffnet sich, obwohl der Server steht | So gewollt. Die Oberfläche ist auf dem Handy gespeichert. |
+
+App anhalten und wieder starten:
+
+```bash
+cd /opt/mundwerk && docker compose stop
+```
+
+```bash
+cd /opt/mundwerk && docker compose up -d --wait
+```

@@ -235,9 +235,10 @@ Qualität nicht, bleibt es beim leeren Teller und wir suchen einen anderen Weg.
 | Bereich | Wahl |
 |---|---|
 | Laufzeit | Node.js 26 LTS |
+| Sprache | TypeScript, auf dem Server ohne Build-Schritt direkt von Node ausgeführt |
 | Server | Express |
 | Datenbank | SQLite über `better-sqlite3`, FTS5 |
-| Oberfläche | React, Vite, Tailwind CSS |
+| Oberfläche | React, React Router, Vite, Tailwind CSS |
 | PWA | `vite-plugin-pwa` |
 | Bilder | `multer`, `sharp` |
 | Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
@@ -258,6 +259,9 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 - Nächtliches Backup von Datenbank (Online-Backup, keine Dateikopie) und Bildern,
   14 Tage Aufbewahrung. Es muss auch laufen, wenn der App-Container gestoppt ist.
   Einmal tatsächlich zurückspielen, bevor die Familie startet.
+- Ziel ist `/var/backups/mundwerk`. Das Backup läuft in einem kurzlebigen Container aus
+  dem App-Image und braucht deshalb Docker, aber nicht die laufende App.
+- Das Image wird auf dem Server gebaut. Ablauf in `docs/betrieb.md`.
 
 ### Sicherheit
 - Passwörter mit `scrypt` und eigenem Salt je Konto.
