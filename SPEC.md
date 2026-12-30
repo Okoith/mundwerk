@@ -75,14 +75,16 @@ Hinweise:
 ### Mengen und Einheiten
 
 - Erlaubt sind genau: `g`, `kg`, `ml`, `l`, `Stück`, `Prise`, `Bund`, `Zehe`,
-  `Scheibe`, `Dose`, `Packung`, `Esslöffel`, `Kochlöffel`.
-- **Keine Teelöffel, keine Tassen, keine angloamerikanischen Einheiten.**
-- Gespeichert wird immer in `g` und `ml`. Ab 1000 zeigt die App `kg` und `l`.
+  `Scheibe`, `Dose`, `Packung`, `EL`, `TL`.
+- **Keine Tassen, keine angloamerikanischen Einheiten, keine anderen Löffel.**
+- Gewicht und Volumen werden immer in `g` und `ml` gespeichert. Ab 1000 zeigt die App `kg` und `l`.
 - Umrechnung: `Menge × gewählte Portionen ÷ base_portions`. Bei den
   ursprünglichen Portionen erscheint die Menge genau wie eingegeben. Umgerechnete
   `g` und `ml` werden gerundet: ab 20 auf 5er-Schritte, ab 10 ganzzahlig,
   darunter auf eine Nachkommastelle, mindestens 0,1.
-- Andere Einheiten werden auf zwei Nachkommastellen gerundet. Nichts wird zu 0.
+- `EL` und `TL` bleiben, wie sie eingegeben wurden, und werden weder in `g` oder `ml` noch
+  ineinander umgerechnet. Bei anderen Portionen wird auf Viertel gerundet, mindestens 0,25.
+- Alle übrigen Einheiten werden auf zwei Nachkommastellen gerundet. Nichts wird zu 0.
 - Bei `Stück` steht nur die Zahl, also „4 Eier" wie im Mockup.
 - Anzeige mit deutschem Komma. Die Eingabe nimmt Komma und Punkt an. Bei „1.500" fragt
   die App nach, weil 1500 oder 1,5 gemeint sein kann.
@@ -138,7 +140,8 @@ Eine Liste pro Person.
 
 - „Auf die Einkaufsliste" übernimmt das Rezept mit den gewählten Portionen. Steht
   es schon drauf, passt der Knopf die Portionen an und trägt nichts doppelt ein.
-- Zutaten mit gleichem Namen und gleicher Einheit werden zusammengezählt.
+- Zutaten mit gleichem Namen und gleicher Einheit werden zusammengezählt. Löffel nur mit
+  der gleichen Einheit, `EL` also nie mit `TL`, `g` oder `ml`.
 - Stückzahlen und Packungen werden aufgerundet.
 - Abgehaktes wird durchgestrichen und rutscht nach unten. Steigt der Bedarf später
   über die abgehakte Menge, geht die Zeile wieder auf.
@@ -248,8 +251,8 @@ Regeln für den Prompt:
 - Füllwörter und Versprecher auflösen. „40, nee, 60 Milliliter" wird 60 ml.
 - **Nichts erfinden.** Fehlt eine Menge, bleibt sie leer und es gibt eine Rückfrage.
 - Vermutete Hörfehler korrigieren **und** als Rückfrage zeigen: „Meintest du Senf?"
-- Esslöffel und Kochlöffel bleiben als Einheit. Teelöffel in ml umrechnen (5 ml) und bei
-  festen Zutaten als Rückfrage kennzeichnen.
+- Genannte Löffel bleiben Löffel: „Esslöffel" wird `EL`, „Teelöffel" wird `TL`. Nicht in
+  `g` oder `ml` umrechnen und deshalb nicht nachfragen.
 - Keine Portionen genannt: 4 vorschlagen und nachfragen.
 - Vorhandene Kategorien bevorzugen und einheitliche Zutatennamen verwenden, damit
   die Einkaufsliste zusammenzählen kann.
