@@ -1,47 +1,6 @@
-import { type Browser, type Page, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { admin } from '../playwright.config.ts';
-
-const newName = () => `Testkoch ${Math.random().toString(36).slice(2, 8)}`;
-
-async function login(page: Page, name: string, password: string) {
-  await page.getByLabel('Dein Name').fill(name);
-  await page.getByLabel('Passwort', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-}
-
-/** Another phone of the same size, without a login. */
-async function otherPhone(browser: Browser, page: Page, baseURL: string) {
-  const context = await browser.newContext({
-    baseURL,
-    viewport: page.viewportSize(),
-    storageState: { cookies: [], origins: [] },
-  });
-  return context.newPage();
-}
-
-async function createUser(page: Page, name: string): Promise<string> {
-  await page.goto('/verwaltung/benutzer/neu');
-  await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Konto anlegen' }).click();
-  await expect(page.getByRole('heading', { name: `Startpasswort für ${name}` })).toBeVisible();
-  return (await page.getByText(/^[a-z]{4}-[a-z]{4}-[a-z]{4}$/).textContent())!;
-}
-
-async function expectUsable(page: Page) {
-  const problems = await page.evaluate(() => {
-    const found: string[] = [];
-    const main = document.querySelector('main')!;
-    if (main.scrollWidth > main.clientWidth) found.push('scrolls sideways');
-    for (const element of document.querySelectorAll('a, button, input')) {
-      if (element.closest('[aria-hidden]')) continue;
-      const { height, width } = element.getBoundingClientRect();
-      if (height < 44 || width < 44) found.push(`too small: ${element.outerHTML.slice(0, 80)}`);
-      if (element.matches('input') && parseFloat(getComputedStyle(element).fontSize) < 16) found.push('iPhone zooms in');
-    }
-    return found;
-  });
-  expect(problems, page.url()).toEqual([]);
-}
+import { createUser, expectUsable, login, newName, otherPhone } from './helpers.ts';
 
 test('create an account, first login, own password, log out', async ({ page, browser, baseURL }) => {
   const problems: string[] = [];
@@ -155,7 +114,7 @@ test('change the own password', async ({ page, browser, baseURL }) => {
   await expect(phone.getByRole('alert')).toContainText('bisherige Passwort stimmt nicht');
   await phone.getByLabel('Bisheriges Passwort', { exact: true }).fill('pfannkuchen-1');
   await phone.getByRole('button', { name: 'Passwort speichern' }).click();
-  await expect(phone.getByRole('status')).toContainText('Dein neues Passwort gilt');
+  await expect(phone.getByRole('status').filter({ hasText: 'Dein neues Passwort' })).toContainText('Dein neues Passwort gilt');
   await phone.context().close();
 });
 

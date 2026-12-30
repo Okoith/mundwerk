@@ -45,6 +45,8 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   server: {
+    // The dev server would otherwise refuse files outside of client/.
+    fs: { allow: ['..'] },
     proxy: { '/api': 'http://127.0.0.1:3001' },
   },
 });

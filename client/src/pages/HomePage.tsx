@@ -2,10 +2,16 @@ import { Link } from 'react-router';
 import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
+import { LoadState } from '../components/LoadState.tsx';
+import { ButtonLink } from '../components/Button.tsx';
+import { RecipeCard } from '../components/RecipeCard.tsx';
+import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { useSession } from '../session.tsx';
+import { useLoad } from '../useLoad.ts';
 
 export function HomePage() {
   const { name } = useSession();
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes');
   return (
     <>
       <title>Mundwerk</title>
@@ -43,9 +49,21 @@ export function HomePage() {
 
       <section className="mx-auto max-w-2xl px-seite pt-6 pb-7">
         <h2 className="mb-3 text-[23px] leading-tight">Zuletzt dazugekommen</h2>
-        <EmptyState title="Noch ist der Teller leer">
-          Bald stehen hier eure Rezepte, die neuesten zuerst.
-        </EmptyState>
+        {!recipes ? (
+          <LoadState error={error} onRetry={load} />
+        ) : recipes.length > 0 ? (
+          <ul className="grid gap-4 sm:grid-cols-2">
+            {recipes.map((recipe) => (
+              <li key={recipe.id} className="min-w-0">
+                <RecipeCard recipe={recipe} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="Noch ist der Teller leer" action={<ButtonLink to="/neu">Erstes Rezept aufschreiben</ButtonLink>}>
+            Hier stehen bald eure Rezepte, die neuesten zuerst.
+          </EmptyState>
+        )}
       </section>
     </>
   );

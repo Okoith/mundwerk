@@ -4,7 +4,6 @@ const pages = [
   { link: 'Suche', path: '/suche', heading: 'Suche' },
   { link: 'Einkauf', path: '/einkauf', heading: 'Einkaufsliste' },
   { link: 'Gemerkt', path: '/gemerkt', heading: 'Gemerkt' },
-  { link: 'Neu', path: '/neu', heading: 'Neues Rezept' },
   { link: 'Start', path: '/', heading: 'Was kochen wir heute?' },
 ];
 
@@ -30,6 +29,10 @@ test('menu opens every page, without blocked or external requests', async ({ pag
     });
     expect(overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(0);
   }
+  // The editor has its own bar instead of the menu.
+  await menu.getByRole('link', { name: 'Neu' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neues Rezept');
+  await expect(menu).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

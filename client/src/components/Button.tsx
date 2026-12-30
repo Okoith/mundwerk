@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { Link } from 'react-router';
 
 const looks = {
   primary: 'bg-kuerbis font-extrabold text-espresso',
@@ -17,5 +18,13 @@ export function Button({ look = 'primary', type = 'button', className = '', ...p
       className={`min-h-13 w-full cursor-pointer rounded-knopf px-4 py-2 disabled:cursor-default disabled:opacity-60 ${looks[look]} ${className}`}
       {...props}
     />
+  );
+}
+
+export function ButtonLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link to={to} className={`flex min-h-13 items-center justify-center rounded-knopf px-4 py-2 text-center ${looks.primary}`}>
+      {children}
+    </Link>
   );
 }

@@ -57,6 +57,20 @@ export const BackIcon = lineIcon(22, 2.4, <path d="M13.5 4.5 7 11l6.5 6.5" />);
 
 export const ForwardIcon = lineIcon(22, 2.4, <path d="M8.5 4.5 15 11l-6.5 6.5" />);
 
+export const UpIcon = lineIcon(20, 2.4, <path d="M10 16V4.5M5 9.5l5-5 5 5" />);
+
+export const DownIcon = lineIcon(20, 2.4, <path d="M10 4v11.5M5 10.5l5 5 5-5" />);
+
+export const CrossIcon = lineIcon(16, 2.2, <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />);
+
+export function GripIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      {[4.5, 10, 15.5].flatMap((y) => [7, 13].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.8" />))}
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">

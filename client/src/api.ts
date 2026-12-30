@@ -1,11 +1,14 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | undefined;
+  /** What the server has instead, when someone else was faster. */
+  readonly current: unknown;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, current?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.current = current;
   }
 }
 
@@ -66,7 +69,7 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     throw new OfflineError();
   }
   if (response.ok) return data as T;
-  const { error, code } = data as { error?: string; code?: string };
+  const { error, code, current } = data as { error?: string; code?: string; current?: unknown };
   if (path !== '/session' && code && SESSION_CODES.includes(code)) onSessionProblem();
-  throw new ApiError(response.status, error ?? 'Das hat nicht geklappt. Versuch es noch einmal.', code);
+  throw new ApiError(response.status, error ?? 'Das hat nicht geklappt. Versuch es noch einmal.', code, current);
 }
