@@ -1,0 +1,10 @@
+# Only what the image needs. Data and secrets must never end up in a layer.
+*
+!package.json
+!package-lock.json
+!.npmrc
+!client
+!server
+client/dist
+server/test
+**/node_modules

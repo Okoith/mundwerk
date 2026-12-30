@@ -1,0 +1,9 @@
+[Unit]
+Description=Mundwerk Backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mundwerk/scripts/backup.sh
+Nice=10

@@ -1,0 +1,10 @@
+[Unit]
+Description=Mundwerk Backup jede Nacht
+
+[Timer]
+OnCalendar=*-*-* 03:40
+# Catches up after the server was off at night.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
