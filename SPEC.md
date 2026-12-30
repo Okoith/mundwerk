@@ -4,8 +4,8 @@ Rezepte-App für die Familie. Man erzählt ein Rezept, die App schreibt es saube
 auf. Rund 10 Personen, Nutzung fast nur am Handy (etwa 60 % iPhone, 40 % Android).
 
 Die Arbeitsregeln stehen in `CLAUDE.md`, das Aussehen in `design/`.
-Punkte mit **[Annahme]** hat Okoith noch nicht ausdrücklich bestätigt. Vor dem
-Bauen des jeweiligen Teils nachfragen.
+Punkte mit **[Annahme]** sind noch nicht bestätigt. Vor dem Bauen nachfragen.
+Stand 30.12.2026 gibt es keine offenen.
 
 ## 1. Rollen und Rechte
 
@@ -30,7 +30,7 @@ Kategorien gehören allen.
 - Beim ersten Login muss ein eigenes Passwort gesetzt werden, mindestens 10 Zeichen.
 - Passwort vergessen: Der Admin setzt ein neues Startpasswort. Alle Sitzungen
   dieses Kontos enden dabei.
-- Man bleibt 90 Tage angemeldet, die Frist verlängert sich bei Nutzung. **[Annahme]**
+- Man bleibt 90 Tage angemeldet, die Frist verlängert sich bei Nutzung.
 - Gesperrte Konten behalten ihre Rezepte. Konten werden nicht gelöscht.
 - Das erste Admin-Konto entsteht über ein Skript auf dem Server.
 
@@ -63,7 +63,7 @@ Hinweise:
 - `origin` ist freier Text wie „Oma". Angezeigt wird „Von {origin}", sonst der
   Name des Autors. Beim eigenen Rezept ohne Herkunft steht „Von dir".
 - `amount` darf leer sein. Dann zeigt die App „etwas".
-- Gelöschte Rezepte bleiben 30 Tage wiederherstellbar durch den Admin. **[Annahme]**
+- Gelöschte Rezepte bleiben 30 Tage wiederherstellbar durch den Admin.
 - `variant_of` verweist auf das Original. Wird es gelöscht, bleibt die Variante
   bestehen und der Hinweis entfällt.
 
@@ -161,7 +161,7 @@ der installierten App. Android ist noch ungetestet.
 4. Man darf die App währenddessen verlassen. Der Entwurf wartet auf der Startseite.
 5. Prüfen im Editor, dann speichern.
 6. Mit dem Speichern oder Verwerfen wird die Aufnahme gelöscht. Nicht bearbeitete
-   Entwürfe samt Aufnahme verfallen nach 30 Tagen. **[Annahme]**
+   Entwürfe samt Aufnahme verfallen nach 30 Tagen.
 
 ### Sprache zu Text
 Austauschbarer Baustein mit einer Funktion: Tondatei hinein, Text heraus.
@@ -191,7 +191,7 @@ Regeln für den Prompt:
 - **Nichts erfinden.** Fehlt eine Menge, bleibt sie leer und es gibt eine Rückfrage.
 - Vermutete Hörfehler korrigieren **und** als Rückfrage zeigen: „Meintest du Senf?"
 - Löffelmaße in ml umrechnen (Esslöffel 15 ml, Teelöffel 5 ml) und bei festen
-  Zutaten als Rückfrage kennzeichnen. **[Annahme]**
+  Zutaten als Rückfrage kennzeichnen.
 - Keine Portionen genannt: 4 vorschlagen und nachfragen.
 - Vorhandene Kategorien bevorzugen und einheitliche Zutatennamen verwenden, damit
   die Einkaufsliste zusammenzählen kann.
@@ -208,7 +208,7 @@ also genau eine Rückfrage dazu.
 
 ### Von Hand Geschriebenes
 Neue Rezepte aus dem Editor bekommen einen Knopf „Aufräumen". Er schlägt eine
-geglättete Fassung vor, die man annimmt oder verwirft. **[Annahme]**
+geglättete Fassung vor, die man annimmt oder verwirft.
 
 ## 5. Bilder
 
@@ -249,11 +249,15 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 
 ### Betrieb
 - Adresse: `mundwerk.okoith.de`, nginx davor, HTTPS.
+- nginx, Zertifikat und Hinweisseite sind eingerichtet. Antwortet die App nicht,
+  zeigt nginx die Hinweisseite mit Status 503.
+- Installationsordner ist `/opt/mundwerk`, Daten liegen in `/opt/mundwerk/data`.
 - Docker Compose mit zwei Diensten. Die App hört nur auf `127.0.0.1:3001`.
 - Der Server wird mit DCW geteilt. Mundwerk darf DCW nicht ausbremsen.
-- nginx muss Uploads bis 20 MB erlauben.
+- nginx erlaubt Uploads bis 20 MB.
 - Nächtliches Backup von Datenbank (Online-Backup, keine Dateikopie) und Bildern,
-  14 Tage Aufbewahrung. Einmal tatsächlich zurückspielen, bevor die Familie startet.
+  14 Tage Aufbewahrung. Es muss auch laufen, wenn der App-Container gestoppt ist.
+  Einmal tatsächlich zurückspielen, bevor die Familie startet.
 
 ### Sicherheit
 - Passwörter mit `scrypt` und eigenem Salt je Konto.
@@ -303,5 +307,5 @@ persönliche Notizen, Vorlesen im Kochmodus, MCP-Server.
 ## 9. Offen
 
 - [ ] Aufnahmetest auf mindestens einem Android-Handy, **vor Stufe 1.6**
-- [ ] Alle mit [Annahme] markierten Punkte
-- [ ] Monatliche Kostengrenze für die Claude-API
+- [ ] Monatliche Kostengrenze für die Claude-API, **vor Stufe 1.7**
+- [ ] Kopie der Backups außerhalb des Servers, **bevor die Familie startet**
