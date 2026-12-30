@@ -17,7 +17,7 @@ async function addRecipe(page: Page, title: string, more: { tags?: string[]; ing
       if (!reply.ok) throw new Error(await reply.text());
       return id;
     },
-    { title, origin: '', minutes: null, basePortions: 4, tags, coverImageId: null, steps: [], ingredients: ingredients.map((name) => ({ amount: null, unit: 'g', name })) },
+    { title, description: '', minutes: null, basePortions: 4, tags, coverImageId: null, steps: [], ingredients: ingredients.map((name) => ({ amount: null, unit: 'g', name })) },
   );
   return id;
 }
@@ -29,8 +29,9 @@ const cards = (page: Page) => page.getByRole('listitem');
 test('search while typing, and find everything as it was when coming back', async ({ page }) => {
   await page.goto('/');
   const word = unique();
-  for (let number = 1; number <= 6; number += 1) await addRecipe(page, `${word}kuchen ${number}`, { ingredients: ['Käse'] });
+  for (let number = 1; number <= 6; number += 1) await addRecipe(page, `${word}kuchen ${number}`, { ingredients: ['Käse'], tags: ['Testkuchen'] });
   await page.getByRole('link', { name: 'Gericht oder Zutat suchen' }).click();
+  await expect(page.getByRole('button', { name: 'Testkuchen' })).toBeAttached();
   await expect(field(page)).toBeFocused();
   await expectUsable(page);
   await field(page).pressSequentially(`${word.toUpperCase()}KU kaese`);
@@ -97,6 +98,48 @@ test('only recipes with all chosen categories, still chosen when coming back', a
   await page.getByRole('button', { name: 'Alle Rezepte zeigen' }).click();
   await expect(chip('Alle')).toHaveAttribute('aria-pressed', 'true');
   await expect(cards(page).filter({ hasText: word })).toHaveCount(3);
+});
+
+test('categories in the search, alone and together with text', async ({ page }) => {
+  await page.goto('/');
+  const [word, red, blue] = [unique(), unique(), unique()];
+  await addRecipe(page, `${word} beide`, { tags: [red, blue] });
+  const id = await addRecipe(page, `${word} rot`, { tags: [red] });
+  await addRecipe(page, `${unique()} auch rot`, { tags: [red] });
+  const chip = (name: string) => page.getByRole('group', { name: 'Kategorien' }).getByRole('button', { name, exact: true });
+
+  // From a category in the recipe.
+  await page.goto(`/rezepte/${id}`);
+  await expect(page.getByRole('link', { name: red, exact: true })).toBeVisible();
+  await expectUsable(page);
+  await page.getByRole('link', { name: red, exact: true }).click();
+  await expect(chip(red)).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip(red)).toBeInViewport({ ratio: 1 });
+  await expect(field(page)).not.toBeFocused();
+  await expect(cards(page)).toHaveCount(3);
+  await expectUsable(page);
+
+  // A quick tap right after typing must not lose one of them.
+  await field(page).fill(word);
+  await chip(blue).click();
+  await expect(cards(page)).toContainText([`${word} beide`]);
+  await page.getByRole('link', { name: `${word} beide` }).click();
+  await page.getByRole('link', { name: 'Zurück zur Suche' }).click();
+  await expect(field(page)).toHaveValue(word);
+  for (const name of [red, blue]) await expect(chip(name)).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards(page)).toContainText([`${word} beide`]);
+
+  await chip(blue).click();
+  await expect(cards(page)).toContainText([`${word} rot`, `${word} beide`]);
+  await field(page).fill(unique());
+  await expect(page.getByText(`Gesucht wurde nur in ${red}.`)).toBeVisible();
+  await expectUsable(page);
+  await page.getByRole('button', { name: 'In allen Kategorien suchen' }).click();
+  await expect(chip('Alle')).toHaveAttribute('aria-pressed', 'true');
+
+  // The menu starts again.
+  await page.getByRole('link', { name: 'Suche', exact: true }).click();
+  await expect(field(page)).toHaveValue('');
 });
 
 test('mark a recipe and find it again', async ({ page }) => {

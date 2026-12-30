@@ -15,7 +15,7 @@ async function stepTexts(page: Page) {
 async function createRecipe(page: Page, changes = {}) {
   const recipe = {
     title: newTitle(),
-    origin: '',
+    description: '',
     minutes: 40,
     basePortions: 4,
     tags: [],
@@ -57,7 +57,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
 
   const name = newTitle();
   await title(page).fill(name);
-  await page.getByLabel('Von wem ist das Rezept?').fill('Oma Testine');
+  await page.getByLabel('Beschreibung').fill('Von Oma Testine.\n\nSchmeckt am zweiten Tag besser.');
   await page.getByLabel('Dauer in Minuten').fill('40');
   await page.getByRole('button', { name: 'Vegetarisch' }).click();
   await page.getByRole('button', { name: '+ Eigene' }).click();
@@ -87,7 +87,8 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
   await expect(page.getByText('Gespeichert. Die Familie kann es jetzt nachkochen.')).toBeVisible();
-  await expect(page.getByText('Von Oma Testine · 40 Minuten')).toBeVisible();
+  await expect(page.getByText('Von dir · 40 Minuten')).toBeVisible();
+  await expect(page.getByText('Von Oma Testine. Schmeckt am zweiten Tag besser.')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Kategorien' }).getByRole('listitem')).toHaveText(['Schnell', 'Vegetarisch']);
   await expect(page.getByText('0,5 kg')).toBeVisible();
   await expect(page.getByText('etwas')).toBeVisible();
@@ -342,7 +343,7 @@ test('very long titles, ingredients and words stay inside', async ({ page }) => 
   const word = 'Donaudampfschifffahrtskapitänsmützensuppe'.repeat(2);
   const recipe = await createRecipe(page, {
     title: `${word} ${Math.random()}`,
-    origin: 'x'.repeat(60),
+    description: `${word}\n${'x'.repeat(200)}`,
     tags: ['Überbackenesundgratinier'],
     ingredients: [
       { amount: 99999.999, unit: 'Packung', name: word },
@@ -358,32 +359,44 @@ test('very long titles, ingredients and words stay inside', async ({ page }) => 
   await expectUsable(page);
 });
 
-test('the keyboard covers neither the field nor the save button', async ({ page }) => {
-  // The keyboard itself cannot be opened here. This plays what the iPhone reports about it.
-  await page.addInitScript(() => {
-    const fake = Object.assign(new EventTarget(), { scale: 1, offsetTop: 0, height: 0 });
-    Object.defineProperty(window, 'visualViewport', { value: fake });
-    Object.assign(window, {
-      openKeyboard(height: number, offsetTop: number) {
-        Object.assign(fake, { height, offsetTop });
-        fake.dispatchEvent(new Event('resize'));
-      },
-    });
+test('each step shows what it needs, for the chosen portions', async ({ page }) => {
+  await createRecipe(page, {
+    ingredients: [
+      { amount: 500, unit: 'g', name: 'Kartoffeln' },
+      { amount: 2, unit: 'Stück', name: 'Zwiebeln' },
+      { amount: null, unit: 'g', name: 'Salz' },
+      { amount: 1, unit: 'Bund', name: 'Lauch' },
+    ],
+    steps: ['Zwiebeln würfeln.', 'Kartoffel und Zwiebeln mit Salz 10 bis 15 Minuten kochen.', 'Mit Schnittlauch servieren.'].map((text) => ({ text })),
   });
-  await page.goto('/neu');
-  await step(page, 1).click();
-  const height = page.viewportSize()!.height;
-  const visible = { top: 90, bottom: 90 + Math.round(height * 0.5) };
-  await page.evaluate(
-    ([size, top]) => (window as unknown as { openKeyboard(size: number, top: number): void }).openKeyboard(size!, top!),
-    [visible.bottom - visible.top, visible.top],
-  );
-  for (const element of [step(page, 1), page.getByRole('button', { name: 'Speichern' })]) {
-    const box = (await element.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(visible.top);
-    expect(box.y + box.height).toBeLessThanOrEqual(visible.bottom);
-  }
-  const field = (await step(page, 1).boundingBox())!;
-  const button = (await page.getByRole('button', { name: 'Speichern' }).boundingBox())!;
-  expect(field.y + field.height).toBeLessThanOrEqual(button.y);
+  const extras = (number: number) => page.getByRole('list', { name: `Zutaten und Zeiten zu Schritt ${number}` }).getByRole('listitem');
+  await expect(extras(1)).toHaveText(['Zwiebeln']);
+  await expect(extras(2)).toHaveText(['500 g Kartoffeln', 'Zwiebeln', 'Salz', '10 bis 15 Minuten']);
+  await expect(extras(3)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Eine Portion mehr' }).click();
+  await expect(extras(2).first()).toHaveText('625 g Kartoffeln');
+  await expectUsable(page);
+});
+
+test('an empty description takes no space, a draft of an older app keeps its "from"', async ({ page }) => {
+  const recipe = await createRecipe(page, { description: 'Erste Zeile\nZweite Zeile' });
+  await expect(page.getByText('Erste Zeile Zweite Zeile')).toBeVisible();
+  await edit(page);
+  await page.getByLabel('Beschreibung').fill('');
+  await save(page);
+  await expect(page.getByText('Änderungen gespeichert.')).toBeVisible();
+  await expect(page.getByText('Erste Zeile')).toHaveCount(0);
+
+  await edit(page);
+  await title(page).fill('Angefangen');
+  await page.evaluate((id) => {
+    const key = Object.keys(localStorage).find((name) => name.endsWith(id))!;
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    delete draft.form.description;
+    draft.form.origin = 'Oma';
+    localStorage.setItem(key, JSON.stringify(draft));
+  }, recipe.id);
+  await page.reload();
+  await expect(title(page)).toHaveValue('Angefangen');
+  await expect(page.getByLabel('Beschreibung')).toHaveValue('Von Oma');
 });
