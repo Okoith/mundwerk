@@ -65,7 +65,8 @@ Hinweise:
 - `origin` ist freier Text wie „Oma". Angezeigt wird „Von {origin}", sonst der
   Name des Autors. Beim eigenen Rezept ohne Herkunft steht „Von dir".
 - `amount` darf leer sein. Dann zeigt die App „etwas".
-- Gelöschte Rezepte bleiben 30 Tage wiederherstellbar durch den Admin.
+- Gelöschte Rezepte bleiben 30 Tage wiederherstellbar durch den Admin, danach
+  verschwinden sie endgültig.
 - `variant_of` verweist auf das Original. Wird es gelöscht, bleibt die Variante
   bestehen und der Hinweis entfällt.
 
@@ -110,6 +111,8 @@ Kochmodus-Knopf, Schritte. Ein Schrittfoto steht **über** dem Text. Unten
 - Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Name als freier Text.
 - Schritte: hinzufügen, löschen, verschieben per Ziehen am Griff **und** per Pfeil.
 - Rückfrage vor dem Verwerfen von Änderungen und vor dem Löschen.
+- Hat inzwischen jemand anderes dasselbe Rezept geändert, wird nichts überschrieben. Die
+  App sagt es und behält die eigenen Eingaben.
 - Ungespeicherte Eingaben überstehen ein versehentliches Schließen der App.
 - Beim eingesprochenen Rezept steht über jedem Schritt der Originalwortlaut.
 
@@ -252,13 +255,19 @@ Zu jedem Rezept ohne eigenes Foto entsteht im Hintergrund eine Zeichnung im Stil
 von `design/illustrationen/`: Draufsicht, Teller oder Schüssel mittig, flache
 Farben, kräftiger Untergrund.
 
-Weg: Claude erzeugt ein SVG, der Server prüft es gegen eine Liste erlaubter
-Elemente und Attribute (keine Skripte, keine externen Verweise), rastert es und
-speichert nur das WebP. Das SVG wird nie an Browser ausgeliefert.
+**Freigegeben am 30.12.2026.** Der Probelauf mit zehn Gerichten liegt in
+`design/illustrationen/probelauf/` und ist Maßstab für Stil und Qualität.
 
-**Erst prüfen, dann bauen:** Probelauf mit 10 Gerichten, darunter Lasagne, Eintopf,
-Schnitzel, Käsekuchen und Salat. Okoith entscheidet anhand der Bilder. Reicht die
-Qualität nicht, bleibt es beim leeren Teller und wir suchen einen anderen Weg.
+Weg: Claude zeichnet nicht frei, sondern wählt und ordnet **Bausteine** (Untergrund,
+Teller, Schüssel, Pfanne, Auflaufform, Zutaten, Kräuter, Besteck) nach festem
+JSON-Schema. Der Server baut daraus das Bild, rastert es und speichert nur das WebP.
+Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
+
+- Claude bekommt Titel, Zutaten und Schritte des Rezepts, nicht nur den Namen.
+- Werte außerhalb des Schemas werden abgelehnt. So kommt kein fremdes SVG ins System.
+- Die zehn Bilder hat Claude im Chat gezeichnet, nicht über die API. Zu Beginn von
+  Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen.
+- Passt kein Baustein, bleibt es beim leeren Teller.
 
 ## 6. Technik
 
@@ -311,19 +320,23 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 
 ## 7. Baustufen
 
-Jeder Teilschritt ist eine Sitzung, am Ende lauffähig und getestet.
+Jeder Teilschritt ist eine Sitzung, am Ende lauffähig und getestet. Knöpfe erscheinen
+erst mit der Stufe, in der sie etwas tun.
 
 ### Stufe 1: Rezepte sammeln
 1. **Gerüst:** Repo, Build, Docker, Healthcheck, leere App unter der echten Adresse,
    Backup.
 2. **Konten:** Login, Startpasswort, Mein Konto, Verwaltung mit Bereich Benutzer.
-3. **Rezepte:** Datenmodell, Start, Rezeptansicht mit Portionen, Editor ohne Bilder.
+3. **Rezepte:** Datenmodell, Start ohne Kategorienfilter, Rezeptansicht mit Portionen,
+   Editor ohne Bilder, aber mit Auswahl der Kategorien, Papierkorb in der Verwaltung.
+   „Neu" führt bis Stufe 1.6 direkt in den Editor.
 4. **Bilder:** Titelbild und Schrittfotos.
-5. **Finden:** Suche, Kategorien, Gemerktes.
+5. **Finden:** Suche, Kategorienfilter auf der Startseite, Gemerktes, Vorschläge für
+   Zutaten im Editor aus `daten/zutaten.csv`.
 6. **Whisper:** Container, Aufnahme, Entwürfe bis zum fertigen Text, Umschalter in der
    Verwaltung.
 7. **Aufräumen:** Claude, Rückfragen, Prüfansicht.
-8. **Illustrationen:** Probelauf, Entscheidung, Einbau.
+8. **Illustrationen:** Bausteine, Vergleich mit dem Probelauf, Einbau.
 
 **Fertig, wenn** ein Familienmitglied ohne Anleitung ein Rezept einspricht, prüft
 und speichert, auf iPhone und Android, jeweils in der installierten App.
