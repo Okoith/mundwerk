@@ -1,0 +1,14 @@
+[Unit]
+Description=Mundwerk Aktualisierung
+Wants=network-online.target
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mundwerk/scripts/deploy.sh
+Environment=HOME=/root
+Nice=10
+# Keeps the journal free of "Starting" and "Finished" lines every few minutes.
+SyslogLevel=notice
+LogLevelMax=notice

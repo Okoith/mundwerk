@@ -261,7 +261,8 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
   Einmal tatsächlich zurückspielen, bevor die Familie startet.
 - Ziel ist `/var/backups/mundwerk`. Das Backup läuft in einem kurzlebigen Container aus
   dem App-Image und braucht deshalb Docker, aber nicht die laufende App.
-- Das Image wird auf dem Server gebaut. Ablauf in `docs/betrieb.md`.
+- Das Image wird auf dem Server gebaut. Neues auf `main` holt er sich selbst, sobald die
+  Prüfungen auf GitHub grün sind. Ablauf in `docs/betrieb.md`.
 
 ### Sicherheit
 - Passwörter mit `scrypt` und eigenem Salt je Konto.
