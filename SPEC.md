@@ -38,8 +38,9 @@ Kategorien gehören allen.
 
 SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 
-- **users**: `id`, `name` (eindeutig, Groß- und Kleinschreibung egal),
-  `password_hash`, `is_admin`, `must_change_password`, `active`, `created_at`
+- **users**: `id`, `name` (eindeutig, Groß- und Kleinschreibung egal), `name_key`
+  (klein geschrieben, zum Vergleichen auch mit Umlauten), `password_hash`, `is_admin`,
+  `must_change_password`, `active`, `created_at`
 - **sessions**: `token_hash`, `user_id`, `expires_at`, `created_at`
 - **recipes**: `id`, `title`, `origin`, `minutes`, `base_portions`, `author_id`,
   `variant_of`, `cover_image_id`, `illustration_id`, `created_at`, `updated_at`,
@@ -294,12 +295,16 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
   Prüfungen auf GitHub grün sind. Ablauf in `docs/betrieb.md`.
 
 ### Sicherheit
-- Passwörter mit `scrypt` und eigenem Salt je Konto.
+- Passwörter mit `scrypt` und eigenem Salt je Konto, N=2^17, r=8, p=1 nach OWASP. Die
+  Werte stehen im Hash. Eine Berechnung braucht 128 MB, es läuft immer nur eine.
 - Sitzungscookie `HttpOnly`, `Secure`, `SameSite=Lax`. In der Datenbank steht nur
   der Hash des Tokens.
 - Ändernde Anfragen nur mit passendem `Origin`.
 - Loginversuche begrenzen, je Konto und je Adresse. Fehlermeldung verrät nicht, ob
   es den Namen gibt.
+- In 15 Minuten sind 5 Fehlversuche je Konto und Adresse erlaubt und 20 je Adresse. Ab 30
+  Fehlversuchen auf ein Konto sind es je Adresse nur noch 2. Ein Konto wird nie als Ganzes
+  gesperrt, sonst könnten Fremde die Familie aussperren.
 - Strenge Content Security Policy, keine externen Quellen.
 - Obergrenze für KI-Aufrufe pro Person und Tag sowie pro Monat insgesamt. Beim
   Erreichen eine verständliche Meldung, der Editor von Hand geht immer.

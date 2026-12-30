@@ -8,6 +8,8 @@ services:
     restart: unless-stopped
     init: true
     user: "1000:1000"
+    environment:
+      PUBLIC_ORIGIN: https://mundwerk.okoith.de
     ports:
       - "127.0.0.1:3001:3001"
     volumes:

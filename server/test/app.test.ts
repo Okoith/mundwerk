@@ -13,7 +13,7 @@ async function start(t: TestContext) {
     'sw.js': '// service worker',
     'assets/app-abc123.js': '// app',
   });
-  const server = createApp({ db, clientDir }).listen(0, '127.0.0.1');
+  const server = createApp({ db, clientDir, origin: 'https://mundwerk.test' }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.closeAllConnections();
@@ -47,7 +47,7 @@ test('every kind of response carries a policy without external or inline sources
   }
 });
 
-test('client routes get the app, unknown files and API routes get a 404', async (t) => {
+test('client routes get the app, unknown files a 404 and API routes never HTML', async (t) => {
   const { get } = await start(t);
   for (const path of ['/', '/einkauf']) {
     const response = await get(path);
@@ -56,7 +56,7 @@ test('client routes get the app, unknown files and API routes get a 404', async 
   }
   assert.equal((await get('/assets/old.js')).status, 404);
   const api = await get('/api/missing');
-  assert.equal(api.status, 404);
+  assert.equal(api.status, 401);
   assert.match(api.headers.get('content-type') ?? '', /json/);
 });
 

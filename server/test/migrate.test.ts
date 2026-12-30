@@ -67,3 +67,11 @@ test('refuses changed, unknown and wrongly numbered migrations', (t) => {
   const badName = writeFiles(tempDir(t), { 'pots.sql': pots });
   assert.throws(() => openDatabase(tempDir(t), badName), /not valid/);
 });
+
+test('adds the accounts to a database from step 1.1, which had no tables yet', (t) => {
+  const data = tempDir(t);
+  open(t, data, tempDir(t));
+  const { db, applied } = open(t, data, config.migrationsDir);
+  assert.equal(applied[0], '001-accounts.sql');
+  assert.equal(db.prepare('SELECT count(*) FROM users').pluck().get(), 0);
+});

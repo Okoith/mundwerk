@@ -53,6 +53,10 @@ export const MicrophoneIcon = lineIcon(
   </>,
 );
 
+export const BackIcon = lineIcon(22, 2.4, <path d="M13.5 4.5 7 11l6.5 6.5" />);
+
+export const ForwardIcon = lineIcon(22, 2.4, <path d="M8.5 4.5 15 11l-6.5 6.5" />);
+
 export function Logo() {
   return (
     <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">

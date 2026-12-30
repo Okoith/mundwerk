@@ -14,6 +14,9 @@ export const config = {
   port: readPort(process.env.PORT),
   // Loopback by default, so a start outside Docker is never reachable from the network.
   host: process.env.HOST || '127.0.0.1',
+  // The address people type in. Changing requests from any other origin are refused.
+  // The default is the Vite dev server, docker-compose.yml sets the real one.
+  origin: process.env.PUBLIC_ORIGIN || 'http://localhost:5173',
   dataDir: path.resolve(process.env.DATA_DIR || path.join(root, 'data')),
   migrationsDir: path.join(root, 'server/migrations'),
   clientDir: path.join(root, 'client/dist'),

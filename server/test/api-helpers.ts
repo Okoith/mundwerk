@@ -1,0 +1,92 @@
+import type { AddressInfo } from 'node:net';
+import type { TestContext } from 'node:test';
+import { createApp } from '../src/app.ts';
+import { config } from '../src/config.ts';
+import { openDatabase } from '../src/db.ts';
+import { hashPassword } from '../src/passwords.ts';
+import { Users } from '../src/users.ts';
+import { tempDir, writeFiles } from './helpers.ts';
+
+export const ORIGIN = 'https://mundwerk.test';
+export const PASSWORD = 'suppe-im-topf';
+export const DAY = 24 * 60 * 60 * 1000;
+
+// Calculated once, each one takes a third of a second.
+const passwordHash = await hashPassword(PASSWORD);
+
+export interface Reply {
+  status: number;
+  body: any;
+  headers: Headers;
+}
+
+/** A phone: keeps its cookie and has its own address. */
+export interface Phone {
+  cookie: string;
+  send(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Reply>;
+}
+
+interface AccountOptions {
+  isAdmin?: boolean;
+  /** Still has the start password. */
+  waiting?: boolean;
+}
+
+export async function startApi(t: TestContext) {
+  const { db } = openDatabase(tempDir(t), config.migrationsDir);
+  const clientDir = writeFiles(tempDir(t), { 'index.html': '' });
+  const clock = { time: Date.UTC(2026, 0, 1) };
+  const server = createApp({ db, clientDir, origin: ORIGIN, now: () => clock.time }).listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+    db.close();
+  });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  const users = new Users(db);
+
+  function phone(ip = '192.0.2.1'): Phone {
+    const device: Phone = {
+      cookie: '',
+      async send(method, path, body, headers = {}) {
+        const response = await fetch(base + path, {
+          method,
+          headers: {
+            // What nginx adds.
+            'X-Forwarded-For': ip,
+            ...(method === 'GET' ? {} : { Origin: ORIGIN }),
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            Cookie: device.cookie,
+            ...headers,
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        const cookie = response.headers.getSetCookie().at(-1);
+        if (cookie) device.cookie = cookie.split(';')[0]!;
+        const text = await response.text();
+        return { status: response.status, body: text ? JSON.parse(text) : undefined, headers: response.headers };
+      },
+    };
+    return device;
+  }
+
+  function addUser(name: string, { isAdmin = false, waiting = false }: AccountOptions = {}) {
+    const user = users.create(name, passwordHash, isAdmin);
+    users.setPassword(user.id, passwordHash, { isStartPassword: waiting });
+    return user;
+  }
+
+  const login = (device: Phone, name: string, password = PASSWORD) =>
+    device.send('POST', '/login', { name, password });
+
+  /** Adds an account and logs it in. */
+  async function member(name: string, options?: AccountOptions) {
+    const user = addUser(name, options);
+    const device = phone();
+    await login(device, name);
+    return { ...device, id: user.id, device };
+  }
+
+  return { db, clock, users, phone, addUser, login, member };
+}

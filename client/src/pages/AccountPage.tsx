@@ -1,0 +1,31 @@
+import { useLocation } from 'react-router';
+import { LinkCard } from '../components/LinkCard.tsx';
+import { LogoutButton } from '../components/LogoutButton.tsx';
+import { Page } from '../components/Page.tsx';
+import { useSession } from '../session.tsx';
+
+export function AccountPage() {
+  const { name, isAdmin } = useSession();
+  const passwordChanged = (useLocation().state as { passwordChanged?: boolean } | null)?.passwordChanged;
+  return (
+    <Page title="Mein Konto" back={{ to: '/', label: 'Start' }}>
+      <p className="mb-4 wrap-anywhere">
+        Angemeldet als <strong>{name}</strong>
+      </p>
+      {passwordChanged && (
+        <p role="status" className="mb-4 rounded-knopf bg-salbei px-4 py-3 text-oliv-dunkel">
+          Dein neues Passwort gilt ab jetzt. Auf anderen Geräten meldest du dich damit neu an.
+        </p>
+      )}
+      <div className="mb-6 flex flex-col gap-3">
+        <LinkCard to="/konto/passwort" title="Passwort ändern" />
+        {isAdmin && (
+          <LinkCard to="/verwaltung" title="Verwaltung">
+            Nur für Admins
+          </LinkCard>
+        )}
+      </div>
+      <LogoutButton />
+    </Page>
+  );
+}

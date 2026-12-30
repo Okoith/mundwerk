@@ -37,7 +37,10 @@ sql() {
 cp -r "$source_dir/scripts" "$work/"
 sed "s/127.0.0.1:3001:3001/127.0.0.1:$port:3001/" "$source_dir/docker-compose.yml" > "$work/docker-compose.yml"
 printf 'MUNDWERK_BACKUP_DIR=%s\n' "$work/backups" > "$work/.env"
-mkdir "$work/migrations"
+cp -r "$source_dir/server/migrations" "$work/migrations"
+real="$(find "$work/migrations" -name '*.sql' -printf '%f\n' | sort | paste -sd, -)"
+# Test migrations continue the numbering of the real ones.
+number() { printf '%03d' "$(($(find "$work/migrations" -name '*.sql' | wc -l) + 1))"; }
 cat > "$work/docker-compose.override.yml" << 'YAML'
 services:
   app:
@@ -52,21 +55,42 @@ if docker compose up -d --no-build app > /dev/null 2>&1; then expect "start is r
 [[ ! -e data ]] || expect "Docker did not create the folder" created missing
 echo "ok: start is refused"
 
-step "Empty database"
+step "Database from step 1.1, which had no tables"
 install -d -o 1000 -g 1000 data
+docker run --rm --user 1000:1000 -v "$work/data:/data" mundwerk:local node -e '
+  import("/app/server/src/db.ts").then(({ openDatabase }) => openDatabase("/data", "/tmp").db.close());'
 docker compose up -d --no-build --wait app
 expect "health" "$(health)" 200
 expect "runs as uid 1000" "$(docker compose exec -T app id -u)" 1000
 expect "listens on loopback only" "$(docker compose port app 3001)" "127.0.0.1:$port"
-expect "no migration yet" "$(sql 'SELECT count(*) FROM schema_migrations')" 0
+expect "accounts were added" "$(sql 'SELECT group_concat(name) FROM schema_migrations')" "$real"
+expect "starts without an admin" "$(sql 'SELECT count(*) FROM users')" 0
+
+step "First admin"
+start_password="$(docker compose exec -T app node server/src/admin-cli.ts <<< Testchefin | sed -n 's/^Startpasswort: //p')"
+login() {
+  curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "http://127.0.0.1:$port/api/login" \
+    -H "Origin: ${2:-https://mundwerk.okoith.de}" -H "X-Forwarded-For: 192.0.2.$((RANDOM % 250))" \
+    --json "{\"name\":\"Testchefin\",\"password\":\"$1\"}"
+}
+expect "login with the start password" "$(login "$start_password")" 200
+expect "foreign origin is refused" "$(login "$start_password" https://example.com)" 403
+# Each check takes 128 MB. Ten at once and the script beside them must fit the limit.
+for _ in $(seq 10); do login "$start_password" > /dev/null & done
+docker compose exec -T app node server/src/admin-cli.ts <<< Testchefin > /dev/null
+wait
+expect "survives many logins at once" "$(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}}' "$(docker compose ps -q app)")" "false 0"
+expect "health" "$(health)" 200
+if docker compose logs app | grep -q -e "$start_password" -e Testchefin; then expect "log" "contains secrets" clean; fi
+echo "ok: neither name nor password in the log"
 
 step "Existing database"
-echo "CREATE TABLE pots (name TEXT NOT NULL);" > migrations/001-pots.sql
+echo "CREATE TABLE pots (name TEXT NOT NULL);" > "migrations/$(number)-pots.sql"
 docker compose restart app && docker compose up -d --no-build --wait app
 sql "INSERT INTO pots VALUES ('Suppentopf')" > /dev/null
-echo "ALTER TABLE pots ADD COLUMN lid TEXT NOT NULL DEFAULT 'Glas';" > migrations/002-lids.sql
+echo "ALTER TABLE pots ADD COLUMN lid TEXT NOT NULL DEFAULT 'Glas';" > "migrations/$(number)-lids.sql"
 docker compose restart app && docker compose up -d --no-build --wait app
-expect "both migrations applied once" "$(sql 'SELECT name FROM schema_migrations')" "001-pots.sql,002-lids.sql"
+expect "both migrations applied once" "$(sql "SELECT substr(name, 5) FROM schema_migrations WHERE name LIKE '%pots%' OR name LIKE '%lids%'")" "pots.sql,lids.sql"
 expect "data survived" "$(sql "SELECT name || ' ' || lid FROM pots")" "Suppentopf Glas"
 
 step "Backup while running"

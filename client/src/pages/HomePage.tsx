@@ -2,8 +2,10 @@ import { Link } from 'react-router';
 import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
+import { useSession } from '../session.tsx';
 
 export function HomePage() {
+  const { name } = useSession();
   return (
     <>
       <title>Mundwerk</title>
@@ -19,6 +21,13 @@ export function HomePage() {
             <Logo />
             Mundwerk
           </div>
+          <Link
+            to="/konto"
+            aria-label="Mein Konto"
+            className="absolute -top-1.5 right-[max(20px,env(safe-area-inset-right))] grid size-11 place-items-center rounded-full border-2 border-oliv bg-creme text-lg font-extrabold text-oliv"
+          >
+            {[...name][0]?.toUpperCase()}
+          </Link>
           <h1 className="mt-13.5 mb-5 max-w-52.5 text-[35px] leading-[1.08]">Was kochen wir heute?</h1>
           <Link
             to="/suche"

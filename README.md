@@ -2,7 +2,7 @@
 
 Rezepte-App für die Familie: Du erzählst dein Rezept, Mundwerk schreibt es auf.
 
-**Stand:** Stufe 1.1, das Gerüst. Die App lässt sich installieren, hat aber noch keinen Inhalt.
+**Stand:** Stufe 1.2, Konten. Anmelden und Benutzer verwalten geht, Rezepte gibt es noch keine.
 
 - [SPEC.md](SPEC.md): Funktionen, Datenmodell, Baustufen
 - [CLAUDE.md](CLAUDE.md): Regeln für die Arbeit am Code
@@ -22,6 +22,8 @@ npm run dev:server
 ```bash
 npm run dev:client
 ```
+
+Einen Admin für die lokale Datenbank legt `node server/src/admin-cli.ts` an.
 
 | Befehl | Zweck |
 |---|---|
