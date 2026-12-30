@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mundwerk zum Durchklicken</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=Young+Serif&display=swap">
+<style>
+body{margin:0;background:#E7DAC1}
+a{color:#4F5A2E}a:hover{color:#3B2F25}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #E0832F;outline-offset:2px}
+input::placeholder{color:#6B5B49}
+@keyframes mw-wave{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+/* Cooking mode is always landscape: held upright, the content is turned by 90 degrees. */
+.mw-cook{position:absolute;inset:0;overflow:hidden;container-type:size}
+.mw-turn{position:absolute;left:0;top:0;width:100cqw;height:100cqh}
+.mw-text{font-size:min(8.6cqmin,4cqmax)}.mw-text.m{font-size:min(7.4cqmin,3.4cqmax)}.mw-text.l{font-size:min(6.2cqmin,2.9cqmax)}
+@container (orientation:portrait){.mw-turn{width:100cqh;height:100cqw;transform-origin:0 0;transform:translateX(100cqw) rotate(90deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; max-width: {{ rootMax }}; height: 100vh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; background: #F4ECDD; color: #3B2F25; font-family: Nunito, 'Trebuchet MS', sans-serif; font-size: 16px; line-height: 1.5">
+
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<main style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none">
+  <header style="position: relative; overflow: hidden; background: #4F5A2E; color: #FBF7EF; padding: 20px 20px 26px; border-radius: 0 0 28px 28px">
+    <img src="./illustrationen/curry-teller.svg" alt="" style="position: absolute; right: -128px; top: -40px; width: 270px; height: 270px">
+    <div style="position: relative; display: flex; align-items: center; gap: 9px; font-family: 'Young Serif', Georgia, serif; font-size: 21px">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M3 13C3 6.500 8 2.500 15 2.500S27 6.500 27 13 22 23.500 15 23.500c-1.300 0-2.500-.1-3.700-.4L5 27l1.200-6.200C4.200 19 3 16.300 3 13Z" fill="#E0832F"></path><path d="M8.500 12.500h13c0 4-2.700 6.500-6.500 6.500s-6.500-2.500-6.500-6.500Z" fill="#FBF7EF"></path></svg>
+      Mundwerk
+    </div>
+    <h1 style="position: relative; margin: 54px 0 20px; max-width: 210px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 35px; line-height: 1.08">Was kochen wir heute?</h1>
+    <button onClick="{{ goSearch }}" style="position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 16px; border: 0; border-radius: 16px; background: #FBF7EF; color: #6B5B49; text-align: left">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#4F5A2E" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><circle cx="8.500" cy="8.500" r="5.500"></circle><path d="m13 13 4.500 4.500"></path></svg>
+      Gericht oder Zutat suchen
+    </button>
+  </header>
+
+  <div style="display: flex; gap: 8px; overflow-x: auto; padding: 18px 20px 6px; scrollbar-width: none">
+    <sc-for list="{{ chips }}" as="c" hint-placeholder-count="5">
+      <button onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="flex: none; min-height: 44px; padding: 0 16px; border: 1.500px solid {{ c.line }}; border-radius: 22px; background: {{ c.bg }}; color: {{ c.fg }}; font-weight: 700; font-size: 15px">{{ c.label }}</button>
+    </sc-for>
+  </div>
+
+  <section style="padding: 16px 20px 0">
+    <h2 style="margin: 0 0 12px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 23px; line-height: 1.2">Zuletzt dazugekommen</h2>
+    <sc-if value="{{ homeEmpty }}" hint-placeholder-val="{{ false }}"><p style="margin: 0 0 20px; color: #6B5B49">Kein Rezept passt zu allen gewählten Kategorien.</p></sc-if>
+    <div style="display: flex; flex-direction: column; gap: 16px">
+      <sc-for list="{{ homeList }}" as="r" hint-placeholder-count="3">
+        <button onClick="{{ r.open }}" style="display: block; width: 100%; padding: 8px 8px 14px; border: 0; border-radius: 22px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA, 0 8px 20px rgba(84,62,30,.12); text-align: left">
+          <img src="{{ r.img }}" alt="{{ r.alt }}" style="display: block; width: 100%; height: 172px; object-fit: cover; border-radius: 16px">
+          <span style="display: block; padding: 12px 10px 0">
+            <span style="display: block; font-family: 'Young Serif', Georgia, serif; font-size: 21px; line-height: 1.2">{{ r.title }}</span>
+            <span style="display: block; margin-top: 5px; color: #6B5B49; font-size: 15px">Von {{ r.by }} {{ r.mins }}</span>
+          </span>
+        </button>
+      </sc-for>
+    </div>
+    <p style="margin: 22px 0 26px; color: #6B5B49; font-size: 14px; text-align: center">Entwurf mit Beispielrezepten</p>
+  </section>
+</main>
+</sc-if>
+
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}">
+<main style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 26px 20px">
+  <h1 style="margin: 0 0 16px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 32px; line-height: 1.1">{{ listTitle }}</h1>
+  <sc-if value="{{ isSearch }}" hint-placeholder-val="{{ true }}">
+    <label for="suche" style="display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px">Gericht, Zutat oder Person</label>
+    <input id="suche" type="search" value="{{ q }}" onChange="{{ setQ }}" placeholder="z. B. Feta" style="box-sizing: border-box; width: 100%; height: 50px; margin-bottom: 20px; padding: 0 16px; border: 1.500px solid #B9A581; border-radius: 16px; background: #FFFBF3; color: #3B2F25; font: inherit">
+  </sc-if>
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <sc-for list="{{ rows }}" as="r" hint-placeholder-count="4">
+      <button onClick="{{ r.open }}" style="display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px; border: 0; border-radius: 20px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA; text-align: left">
+        <img src="{{ r.img }}" alt="" style="flex: none; width: 92px; height: 84px; object-fit: cover; border-radius: 14px">
+        <span style="min-width: 0">
+          <span style="display: block; font-family: 'Young Serif', Georgia, serif; font-size: 18px; line-height: 1.2">{{ r.title }}</span>
+          <span style="display: block; margin-top: 4px; color: #6B5B49; font-size: 14px">Von {{ r.by }} {{ r.mins }}</span>
+        </span>
+      </button>
+    </sc-for>
+  </div>
+  <sc-if value="{{ noRows }}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 28px 0; color: #6B5B49">{{ emptyText }}</p>
+  </sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{ isRecipe }}" hint-placeholder-val="{{ false }}">
+<main style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none">
+  <div style="position: relative">
+    <img src="{{ rec.img }}" alt="{{ rec.alt }}" style="display: block; width: 100%; height: 300px; object-fit: cover">
+    <button onClick="{{ goHome }}" aria-label="Zurück" style="position: absolute; left: 16px; top: 16px; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #FFFBF3">
+      <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#3B2F25" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.500 4.500 7 11l6.500 6.500"></path></svg>
+    </button>
+    <button onClick="{{ rec.toggleFav }}" aria-label="Merken" aria-pressed="{{ rec.fav }}" style="position: absolute; right: 16px; top: 16px; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #FFFBF3">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="{{ rec.heart }}" stroke="#B85A14" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20S3.500 15 3.500 9A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2C20.500 15 12 20 12 20Z"></path></svg>
+    </button>
+  </div>
+  <article style="position: relative; margin-top: -26px; padding: 26px 20px 34px; border-radius: 28px 28px 0 0; background: #F4ECDD">
+    <h1 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 31px; line-height: 1.1">{{ rec.title }}</h1>
+    <p style="margin: 8px 0 0; color: #6B5B49">{{ rec.meta }}</p>
+    <sc-if value="{{ rec.variantOf }}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; color: #6B5B49">Variante von „{{ rec.variantOf }}“</p></sc-if>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px">
+      <sc-for list="{{ rec.tags }}" as="t" hint-placeholder-count="2">
+        <span style="padding: 4px 12px; border-radius: 14px; background: #DDE0BF; color: #3E4822; font-weight: 700; font-size: 14px">{{ t }}</span>
+      </sc-for>
+    </div>
+
+    <section style="margin-top: 24px; padding: 18px 18px 8px; border-radius: 22px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+        <h2 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 22px">Zutaten</h2>
+        <div style="display: flex; align-items: center; gap: 4px">
+          <button onClick="{{ less }}" aria-label="Eine Portion weniger" style="width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #4F5A2E; color: #FBF7EF; font-weight: 800; font-size: 22px; line-height: 1">−</button>
+          <span aria-live="polite" style="min-width: 74px; text-align: center; font-weight: 800; font-size: 15px; line-height: 1.15">{{ portions }}<br>{{ portionWord }}</span>
+          <button onClick="{{ more }}" aria-label="Eine Portion mehr" style="width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #4F5A2E; color: #FBF7EF; font-weight: 800; font-size: 22px; line-height: 1">+</button>
+        </div>
+      </div>
+      <div style="margin-top: 10px">
+        <sc-for list="{{ rec.ings }}" as="i" hint-placeholder-count="6">
+          <div style="display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 6px 0; border-top: 1px solid #E9DCC2">
+            <span style="flex: none; width: 82px; font-weight: 800">{{ i.amount }}</span>
+            <span>{{ i.name }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <button onClick="{{ shopPress }}" style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 54px; margin: 10px 0; padding: 8px 14px; border: 2px solid #4F5A2E; border-radius: 16px; background: {{ shopBg }}; color: {{ shopFg }}; font-weight: 800; line-height: 1.25">
+        <svg width="24" height="24" viewBox="0 0 25 25" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.500 10h18l-2 11h-14l-2-11ZM8 10l3-6M17 10l-3-6M10 14v3.500M15 14v3.500"></path></svg>
+        {{ shopLabel }}
+      </button>
+    </section>
+
+    <sc-if value="{{ canCook }}" hint-placeholder-val="{{ true }}"><button onClick="{{ startCook }}" style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; margin-top: 20px; border: 0; border-radius: 18px; background: #E0832F; color: #2B2018; font-weight: 800; font-size: 18px"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h16v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-7ZM2.500 14H5M21 14h2.500M9.500 8.500c-1.500-1.500 1.500-2.500 0-4.500M13.500 8.500c-1.500-1.500 1.500-2.500 0-4.500M17.500 8.500c-1.500-1.500 1.500-2.500 0-4.500"></path></svg>Kochmodus starten</button></sc-if>
+
+    <h2 style="margin: 28px 0 14px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 22px">So geht’s</h2>
+    <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 18px">
+      <sc-for list="{{ rec.stepRows }}" as="s" hint-placeholder-count="4">
+        <li>
+          <sc-if value="{{ s.img }}" hint-placeholder-val="{{ false }}"><img src="{{ s.img }}" alt="{{ s.alt }}" style="display: block; width: 100%; height: 190px; margin-bottom: 12px; object-fit: cover; border-radius: 18px"></sc-if>
+          <div style="display: flex; gap: 14px">
+            <span style="flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #E0832F; color: #2B2018; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 18px">{{ s.n }}</span>
+            <span style="flex: 1; min-width: 0; padding-top: 5px; font-size: 17px">{{ s.text }}</span>
+          </div>
+        </li>
+      </sc-for>
+    </ol>
+    <button onClick="{{ rec.edit }}" style="width: 100%; min-height: 52px; margin-top: 30px; border: 2px solid #4F5A2E; border-radius: 16px; background: none; color: #4F5A2E; font-weight: 800">{{ rec.editLabel }}</button>
+  </article>
+</main>
+</sc-if>
+
+<sc-if value="{{ isShop }}" hint-placeholder-val="{{ false }}">
+<main style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 26px 20px">
+  <h1 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 32px; line-height: 1.1">Einkaufsliste</h1>
+  <sc-if value="{{ shopEmpty }}" hint-placeholder-val="{{ false }}">
+    <p style="margin: 14px 0 20px; color: #6B5B49">Noch ist nichts drauf. Öffne ein Rezept, wähle die Portionen und setze die Zutaten auf die Liste.</p>
+    <button onClick="{{ goHome }}" style="min-height: 52px; padding: 0 20px; border: 0; border-radius: 16px; background: #4F5A2E; color: #FBF7EF; font-weight: 800">Rezepte ansehen</button>
+  </sc-if>
+  <sc-if value="{{ shopFull }}" hint-placeholder-val="{{ true }}">
+    <p aria-live="polite" style="margin: 6px 0 16px; color: #6B5B49">{{ shopStatus }}</p>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <sc-for list="{{ shopRecipes }}" as="r" hint-placeholder-count="2">
+        <div style="display: flex; align-items: center; gap: 12px; padding: 6px 4px 6px 6px; border-radius: 18px; background: #DDE0BF">
+          <img src="{{ r.img }}" alt="" style="flex: none; width: 56px; height: 52px; object-fit: cover; border-radius: 13px">
+          <span style="flex: 1; min-width: 0; line-height: 1.25"><span style="display: block; font-weight: 800; font-size: 15px">{{ r.title }}</span><span style="font-size: 14px; color: #3E4822">{{ r.portions }}</span></span>
+          <button onClick="{{ r.drop }}" aria-label="{{ r.dropLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#3E4822" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"></path></svg>
+          </button>
+        </div>
+      </sc-for>
+    </div>
+    <div style="margin-top: 18px; padding: 4px 16px; border-radius: 22px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA">
+      <sc-for list="{{ shopItems }}" as="i" hint-placeholder-count="8">
+        <button onClick="{{ i.toggle }}" aria-pressed="{{ i.on }}" style="display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 6px 0; border: 0; border-bottom: 1px solid #E9DCC2; background: none; text-align: left; color: {{ i.fg }}">
+          <span style="flex: none; display: grid; place-items: center; box-sizing: border-box; width: 26px; height: 26px; border: 2px solid #4F5A2E; border-radius: 8px; background: {{ i.box }}">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#FFFBF3" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.500 7.500 3 3 6-7"></path></svg>
+          </span>
+          <span style="flex: 1; min-width: 0; text-decoration: {{ i.deco }}">{{ i.name }}</span>
+          <span style="flex: none; font-weight: 800; text-decoration: {{ i.deco }}">{{ i.amount }}</span>
+        </button>
+      </sc-for>
+    </div>
+    <button onClick="{{ shopClear }}" style="width: 100%; min-height: 50px; margin-top: 16px; border: 0; background: none; color: #6B5B49; font-weight: 700; text-decoration: underline">Liste leeren</button>
+  </sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{ isSpeak }}" hint-placeholder-val="{{ false }}">
+<main style="flex: 1; min-height: 0; display: flex; flex-direction: column; background: #4F5A2E; color: #FBF7EF; padding: 16px 20px 24px">
+  <button onClick="{{ goHome }}" aria-label="Abbrechen" style="flex: none; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #3E4822">
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#FBF7EF" stroke-width="2.400" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"></path></svg>
+  </button>
+  <h1 style="flex: none; margin: 18px 0 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 33px; line-height: 1.1">{{ speakTitle }}</h1>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 16px 0; font-size: 19px; line-height: 1.5">
+    <sc-if value="{{ isIdle }}" hint-placeholder-val="{{ true }}">
+      <p style="margin: 0; color: #E8E6CB">Rede einfach drauflos, wie am Küchentisch. Versprecher und Ähs sind egal, Mundwerk macht daraus ein ordentliches Rezept.</p>
+      <ul style="margin: 22px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 17px">
+        <li style="padding: 12px 16px; border-radius: 18px 18px 18px 4px; background: #5F6B39">Was kommt rein, und wie viel?</li>
+        <li style="padding: 12px 16px; border-radius: 18px 18px 18px 4px; background: #5F6B39">Was machst du zuerst, was danach?</li>
+        <li style="padding: 12px 16px; border-radius: 18px 18px 18px 4px; background: #5F6B39">Von wem ist das Rezept?</li>
+      </ul>
+      <button onClick="{{ goManual }}" style="width: 100%; min-height: 50px; margin-top: 20px; border: 2px solid #FBF7EF; border-radius: 16px; background: none; color: #FBF7EF; font-weight: 800; font-size: 17px">Lieber selbst schreiben</button>
+    </sc-if>
+    <sc-if value="{{ hasText }}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0">{{ spoken }}</p>
+    </sc-if>
+  </div>
+  <div style="flex: none; display: flex; flex-direction: column; align-items: center; gap: 12px">
+    <sc-if value="{{ isRec }}" hint-placeholder-val="{{ false }}">
+      <div aria-hidden="true" style="display: flex; align-items: center; gap: 5px; height: 40px">
+        <sc-for list="{{ bars }}" as="b" hint-placeholder-count="15">
+          <span style="width: 5px; height: {{ b.h }}px; border-radius: 3px; background: #F0B27A; animation: mw-wave {{ b.d }}s ease-in-out infinite"></span>
+        </sc-for>
+      </div>
+    </sc-if>
+    <button onClick="{{ mic }}" aria-label="{{ micLabel }}" style="display: grid; place-items: center; width: 96px; height: 96px; padding: 0; border: 7px solid #6F7B45; border-radius: 50%; background: #E0832F">
+      <sc-if value="{{ isIdle }}" hint-placeholder-val="{{ true }}">
+        <svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#2B2018" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="13.500" y="4" width="11" height="19" rx="5.500" fill="#2B2018"></rect><path d="M7.500 18.500a11.500 11.500 0 0 0 23 0M19 30v5"></path></svg>
+      </sc-if>
+      <sc-if value="{{ hasText }}" hint-placeholder-val="{{ false }}">
+        <svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="#2B2018" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 20 7.500 7.500L30 11"></path></svg>
+      </sc-if>
+    </button>
+    <span aria-live="polite" style="font-weight: 800; font-size: 17px">{{ micLabel }}</span>
+    <span style="color: #E8E6CB; font-size: 14px">Im Entwurf läuft eine Beispielaufnahme</span>
+  </div>
+</main>
+</sc-if>
+
+<sc-if value="{{ isReview }}" hint-placeholder-val="{{ false }}">
+<main style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 24px 20px 28px">
+  <h1 style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 31px; line-height: 1.1">{{ edHead }}</h1>
+  <p style="margin: 8px 0 18px; color: #6B5B49">{{ edSub }}</p>
+
+  <div style="position: relative; border-radius: 20px; overflow: hidden">
+    <img src="{{ edImg }}" alt="Titelbild" style="display: block; width: 100%; height: 190px; object-fit: cover">
+    <span style="position: absolute; left: 10px; top: 10px; padding: 3px 11px; border-radius: 13px; background: #FFFBF3; font-size: 14px; font-weight: 700">{{ edImgNote }}</span>
+    <div style="position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 8px">
+      <span style="position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 14px; background: #4F5A2E; color: #FBF7EF; font-weight: 800; font-size: 15px; overflow: hidden"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 7.500h4l1.700-2.500h5.600l1.700 2.500h4v11.500h-17V7.500Z"></path><circle cx="12" cy="13" r="3.500"></circle></svg>{{ edImgBtn }}<input type="file" accept="image/*" onChange="{{ setImg }}" aria-label="Titelbild hochladen" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px"></span>
+      <sc-if value="{{ edOwnImg }}" hint-placeholder-val="{{ false }}"><button onClick="{{ dropImg }}" style="min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: #FFFBF3; font-weight: 800; font-size: 15px">Entfernen</button></sc-if>
+    </div>
+  </div>
+
+  <label for="titel" style="display: block; margin: 20px 0 6px; font-weight: 800; font-size: 15px">Name</label>
+  <input id="titel" value="{{ dTitle }}" onChange="{{ setTitle }}" placeholder="Wie heißt das Gericht?" style="box-sizing: border-box; width: 100%; height: 52px; padding: 0 14px; border: 1.500px solid #B9A581; border-radius: 14px; background: #FFFBF3; color: #3B2F25; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 20px">
+  <sc-if value="{{ edErr }}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 6px 0 0; color: #A03A12; font-weight: 700; font-size: 15px">{{ edErr }}</p></sc-if>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px">
+    <div>
+      <label for="zeit" style="display: block; margin-bottom: 6px; font-weight: 800; font-size: 15px">Dauer in Minuten</label>
+      <input id="zeit" inputmode="numeric" value="{{ edTime }}" onChange="{{ setTime }}" placeholder="z. B. 30" style="box-sizing: border-box; width: 100%; height: 52px; padding: 0 14px; border: 1.500px solid #B9A581; border-radius: 14px; background: #FFFBF3; color: #3B2F25; font: inherit">
+    </div>
+    <div>
+      <span style="display: block; margin-bottom: 6px; font-weight: 800; font-size: 15px">Portionen</span>
+      <div style="display: flex; align-items: center; justify-content: space-between; height: 52px">
+        <button onClick="{{ edLess }}" aria-label="Eine Portion weniger" style="width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #4F5A2E; color: #FBF7EF; font-weight: 800; font-size: 22px; line-height: 1">−</button>
+        <span aria-live="polite" style="font-weight: 800; font-size: 20px">{{ edBase }}</span>
+        <button onClick="{{ edMore }}" aria-label="Eine Portion mehr" style="width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #4F5A2E; color: #FBF7EF; font-weight: 800; font-size: 22px; line-height: 1">+</button>
+      </div>
+    </div>
+  </div>
+
+  <span style="display: block; margin: 18px 0 8px; font-weight: 800; font-size: 15px">Kategorien <span style="font-weight: 400; color: #6B5B49">(mehrere möglich)</span></span>
+  <div role="group" aria-label="Kategorien" style="display: flex; flex-wrap: wrap; gap: 8px">
+    <sc-for list="{{ edTags }}" as="c" hint-placeholder-count="5">
+      <button onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; padding: 0 14px; border: 1.500px solid {{ c.line }}; border-radius: 22px; background: {{ c.bg }}; color: {{ c.fg }}; font-weight: 700; font-size: 15px">{{ c.label }}</button>
+    </sc-for>
+    <sc-if value="{{ tagClosed }}" hint-placeholder-val="{{ true }}"><button onClick="{{ openTag }}" style="min-height: 44px; padding: 0 14px; border: 2px dashed #7C8752; border-radius: 22px; background: none; color: #4F5A2E; font-weight: 800; font-size: 15px">+ Eigene</button></sc-if>
+  </div>
+  <sc-if value="{{ tagOpen }}" hint-placeholder-val="{{ false }}">
+    <form onSubmit="{{ addTag }}" style="display: flex; gap: 8px; margin: 10px 0 0">
+      <input id="neue-kategorie" aria-label="Neue Kategorie" maxlength="24" autocomplete="off" value="{{ newTag }}" onChange="{{ setNewTag }}" placeholder="z. B. Grillen" style="box-sizing: border-box; flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1.500px solid #B9A581; border-radius: 14px; background: #FFFBF3; color: #3B2F25; font: inherit">
+      <button type="submit" style="min-height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: #4F5A2E; color: #FBF7EF; font-weight: 800">Hinzufügen</button>
+    </form>
+  </sc-if>
+
+  <sc-if value="{{ askSalt }}" hint-placeholder-val="{{ true }}">
+    <div style="margin-top: 20px; padding: 16px; border-radius: 20px 20px 20px 4px; background: #F3C48F; color: #2B2018">
+      <p style="margin: 0 0 12px; font-weight: 700">Salz und Pfeffer hast du nicht erwähnt. Soll ich beides ergänzen?</p>
+      <div style="display: flex; gap: 10px">
+        <button onClick="{{ saltYes }}" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 14px; background: #4F5A2E; color: #FBF7EF; font-weight: 800">Ja, ergänzen</button>
+        <button onClick="{{ saltNo }}" style="min-height: 44px; padding: 0 18px; border: 1.500px solid #2B2018; border-radius: 14px; background: none; font-weight: 800">Nein</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <h2 style="margin: 28px 0 10px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 22px">Zutaten für {{ edPortions }}</h2>
+  <div style="padding: 4px 12px; border-radius: 20px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA">
+    <sc-for list="{{ dIngs }}" as="i" hint-placeholder-count="7">
+      <div style="display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #E9DCC2">
+        <input aria-label="Menge" inputmode="decimal" value="{{ i.a }}" onChange="{{ i.setA }}" placeholder="Menge" style="box-sizing: border-box; flex: none; width: 60px; height: 44px; padding: 0 4px; border: 0; border-radius: 10px; background: #F4ECDD; color: #3B2F25; font: inherit; font-weight: 800; text-align: center">
+        <select aria-label="Einheit" value="{{ i.u }}" onChange="{{ i.setU }}" style="box-sizing: border-box; flex: none; width: 74px; height: 44px; padding: 0 4px; border: 0; border-radius: 10px; background: #F4ECDD; color: #3B2F25; font: inherit"><option value="g">g</option><option value="kg">kg</option><option value="ml">ml</option><option value="l">l</option><option value="st">Stück</option><option value="Prise">Prise</option><option value="Bund">Bund</option><option value="Zehe">Zehe</option><option value="Scheibe">Scheibe</option><option value="Dose">Dose</option><option value="Packung">Packung</option></select>
+        <textarea aria-label="Zutat" rows="{{ i.rows }}" value="{{ i.n }}" onChange="{{ i.setN }}" placeholder="Zutat" style="box-sizing: border-box; flex: 1; min-width: 0; margin: 6px 0; padding: 8px 4px; border: 0; background: none; color: #3B2F25; font: inherit; line-height: 1.3; resize: none"></textarea>
+        <button onClick="{{ i.drop }}" aria-label="{{ i.dropLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; margin-right: -10px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6B5B49" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"></path></svg></button>
+      </div>
+    </sc-for>
+  </div>
+  <button onClick="{{ addIng }}" style="width: 100%; min-height: 50px; margin-top: 12px; border: 2px dashed #7C8752; border-radius: 16px; background: none; color: #4F5A2E; font-weight: 800">+ Zutat</button>
+
+  <h2 style="margin: 28px 0 4px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 22px">Schritte</h2>
+  <p style="margin: 0 0 14px; color: #6B5B49; font-size: 15px">{{ edStepHint }}</p>
+  <div data-steps="1" style="display: flex; flex-direction: column; gap: 18px">
+    <sc-for list="{{ dSteps }}" as="s" hint-placeholder-count="4">
+      <div data-step="1" style="opacity: {{ s.op }}">
+        <sc-if value="{{ s.said }}" hint-placeholder-val="{{ true }}"><p style="margin: 0 34px -12px 0; padding: 10px 14px 20px; border-radius: 18px 18px 0 0; background: #DDE0BF; color: #3E4822; font-size: 15px; line-height: 1.4">„{{ s.said }}“</p></sc-if>
+        <div style="position: relative; padding: 8px 12px 14px; border-radius: 18px; background: #FFFBF3; box-shadow: 0 2px 0 #DCCBAA; outline: 2px solid {{ s.ring }}">
+          <div style="display: flex; align-items: center">
+            <button onPointerDown="{{ s.grab }}" aria-label="{{ s.grabLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; margin-left: -8px; touch-action: none; cursor: grab; color: #6B5B49"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="7" cy="4.500" r="1.800"></circle><circle cx="13" cy="4.500" r="1.800"></circle><circle cx="7" cy="10" r="1.800"></circle><circle cx="13" cy="10" r="1.800"></circle><circle cx="7" cy="15.500" r="1.800"></circle><circle cx="13" cy="15.500" r="1.800"></circle></svg></button>
+            <span style="flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #E0832F; color: #2B2018; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 17px">{{ s.n }}</span>
+            <span style="flex: 1"></span>
+            <button onClick="{{ s.up }}" aria-label="{{ s.upLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: {{ s.upC }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4.500M5 9.500l5-5 5 5"></path></svg></button>
+            <button onClick="{{ s.down }}" aria-label="{{ s.downLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: {{ s.downC }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4v11.500M5 10.500l5 5 5-5"></path></svg></button>
+            <button onClick="{{ s.drop }}" aria-label="{{ s.dropLabel }}" style="flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; margin-right: -8px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#6B5B49" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="m3.500 3.500 9 9M12.500 3.500l-9 9"></path></svg></button>
+          </div>
+          <textarea aria-label="{{ s.label }}" rows="{{ s.rows }}" value="{{ s.text }}" onChange="{{ s.set }}" placeholder="Was passiert in diesem Schritt?" style="display: block; box-sizing: border-box; width: 100%; margin: 4px 0 10px; padding: 4px; border: 0; background: none; color: #3B2F25; font: inherit; line-height: 1.45; resize: none"></textarea>
+          <sc-if value="{{ s.img }}" hint-placeholder-val="{{ false }}">
+            <div style="position: relative"><img src="{{ s.img }}" alt="{{ s.label }}" style="display: block; width: 100%; height: 160px; object-fit: cover; border-radius: 12px"><button onClick="{{ s.dropImg }}" style="position: absolute; right: 8px; bottom: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: #FFFBF3; font-weight: 800; font-size: 15px">Entfernen</button></div>
+          </sc-if>
+          <sc-if value="{{ s.noImg }}" hint-placeholder-val="{{ true }}">
+            <span style="position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 14px; background: #E9EAD3; color: #3E4822; font-weight: 800; font-size: 15px; overflow: hidden"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 7.500h4l1.700-2.500h5.600l1.700 2.500h4v11.500h-17V7.500Z"></path><circle cx="12" cy="13" r="3.500"></circle></svg>Foto hinzufügen<input type="file" accept="image/*" onChange="{{ s.setImg }}" aria-label="Foto zum Schritt hochladen" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px"></span>
+          </sc-if>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+  <button onClick="{{ addStep }}" style="width: 100%; min-height: 50px; margin-top: 12px; border: 2px dashed #7C8752; border-radius: 16px; background: none; color: #4F5A2E; font-weight: 800">+ Schritt</button>
+  <sc-if value="{{ canDelete }}" hint-placeholder-val="{{ false }}"><button onClick="{{ askDelete }}" style="width: 100%; min-height: 50px; margin-top: 18px; border: 0; background: none; color: #A03A12; font-weight: 700; text-decoration: underline">Rezept löschen</button></sc-if>
+</main>
+<sc-if value="{{ ask }}" hint-placeholder-val="{{ false }}">
+  <div role="alertdialog" aria-label="Rückfrage" style="flex: none; padding: 16px 20px 18px; background: #F3C48F; color: #2B2018">
+    <p style="margin: 0 0 12px; font-weight: 800">{{ askText }}</p>
+    <div style="display: flex; gap: 10px"><button onClick="{{ askNo }}" style="flex: 1; min-height: 50px; border: 0; border-radius: 16px; background: #4F5A2E; color: #FBF7EF; font-weight: 800">Weiter bearbeiten</button><button onClick="{{ askYes }}" style="min-height: 50px; padding: 0 18px; border: 2px solid #2B2018; border-radius: 16px; background: none; font-weight: 800">{{ askYesText }}</button></div>
+  </div>
+</sc-if>
+<sc-if value="{{ noAsk }}" hint-placeholder-val="{{ true }}">
+<div style="flex: none; display: flex; gap: 10px; padding: 12px 20px 18px; background: #FFFBF3; box-shadow: 0 -2px 0 #E3D4B6">
+  <button onClick="{{ cancel }}" style="min-height: 52px; padding: 0 16px; border: 1.500px solid #4F5A2E; border-radius: 16px; background: none; color: #4F5A2E; font-weight: 800">{{ cancelText }}</button>
+  <button onClick="{{ save }}" style="flex: 1; min-height: 52px; border: 0; border-radius: 16px; background: #E0832F; color: #2B2018; font-weight: 800; font-size: 17px">Speichern</button>
+</div>
+</sc-if>
+</sc-if>
+
+<sc-if value="{{ isCook }}" hint-placeholder-val="{{ false }}">
+<main class="mw-cook" style="background: #F4ECDD"><div class="mw-turn" style="display: flex">
+  <sc-if value="{{ ck.img }}" hint-placeholder-val="{{ true }}"><img src="{{ ck.img }}" alt="{{ ck.alt }}" style="flex: none; width: 38%; height: 100%; object-fit: cover"></sc-if>
+  <sc-if value="{{ ck.panel }}" hint-placeholder-val="{{ false }}">
+    <aside style="flex: none; box-sizing: border-box; width: 34%; height: 100%; overflow-y: auto; scrollbar-width: none; padding: 24px 22px; background: #4F5A2E; color: #FBF7EF">
+      <h2 style="margin: 0 0 12px; font-family: 'Young Serif', Georgia, serif; font-weight: 400; font-size: 21px">Dafür brauchst du</h2>
+      <sc-for list="{{ ck.needs }}" as="i" hint-placeholder-count="3"><p style="margin: 0; padding: 9px 0; border-top: 1px solid #6F7B45; font-size: 18px; line-height: 1.3"><b>{{ i.amount }}</b> {{ i.name }}</p></sc-for>
+    </aside>
+  </sc-if>
+  <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 20px 16px 24px">
+    <div style="flex: none; display: flex; align-items: center; gap: 12px">
+      <span aria-live="polite" style="flex: none; padding: 5px 15px; border-radius: 17px; background: #E0832F; color: #2B2018; font-weight: 800">Schritt {{ ck.n }} von {{ ck.total }}</span>
+      <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6B5B49; font-size: 15px">{{ ck.title }}</span>
+      <button onClick="{{ ck.close }}" aria-label="Kochmodus beenden" style="flex: none; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: #FFFBF3"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#3B2F25" stroke-width="2.400" stroke-linecap="round" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"></path></svg></button>
+    </div>
+    <div style="flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; margin: 8px 0">
+      <div style="margin: auto 0">
+        <p class="{{ ck.cls }}" style="margin: 0; font-family: 'Young Serif', Georgia, serif; font-weight: 400; line-height: 1.25">{{ ck.text }}</p>
+        <sc-if value="{{ ck.inline }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px"><sc-for list="{{ ck.needs }}" as="i" hint-placeholder-count="2"><span style="padding: 3px 12px; border-radius: 14px; background: #DDE0BF; color: #3E4822; font-size: 16px"><b>{{ i.amount }}</b> {{ i.name }}</span></sc-for></div></sc-if>
+      </div>
+    </div>
+    <sc-if value="{{ ck.other }}" hint-placeholder-val="{{ false }}"><p role="status" style="flex: none; margin: 0 0 8px; font-weight: 800; color: #8A3E0C">{{ ck.other }}</p></sc-if>
+    <div style="flex: none; display: flex; align-items: center; gap: 10px">
+      <button onClick="{{ ck.prev }}" aria-label="Vorheriger Schritt" style="min-height: 56px; padding: 0 22px; border-radius: 18px; font-weight: 800; font-size: 18px; display: {{ ck.prevVis }}; border: 2px solid #4F5A2E; background: none; color: #4F5A2E">Zurück</button>
+      <sc-if value="{{ ck.timer }}" hint-placeholder-val="{{ false }}"><button onClick="{{ ck.tapTimer }}" style="min-height: 56px; padding: 0 22px; border-radius: 18px; font-weight: 800; font-size: 18px; border: 0; background: {{ ck.timerBg }}; color: {{ ck.timerFg }}; font-variant-numeric: tabular-nums">{{ ck.timer }}</button></sc-if>
+      <span style="flex: 1"></span>
+      <button onClick="{{ ck.next }}" style="min-height: 56px; padding: 0 22px; border-radius: 18px; font-weight: 800; font-size: 18px; min-width: 128px; border: 0; background: #4F5A2E; color: #FBF7EF">{{ ck.nextLabel }}</button>
+    </div>
+  </div>
+</div></main>
+</sc-if>
+
+<sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Hauptmenü" style="flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 8px 8px 12px; background: #FFFBF3; box-shadow: 0 -2px 0 #E3D4B6; font-size: 13px; font-weight: 700">
+  <button onClick="{{ goHome }}" style="display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0 0; border: 0; background: none; color: {{ nHome }}">
+    <svg width="25" height="25" viewBox="0 0 25 25" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 11.500 12.500 4l8.500 7.500V21H4v-9.500ZM10 21v-6h5v6"></path></svg>Start</button>
+  <button onClick="{{ goSearch }}" style="display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0 0; border: 0; background: none; color: {{ nSearch }}">
+    <svg width="25" height="25" viewBox="0 0 25 25" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.500"></circle><path d="m16 16 5 5"></path></svg>Suche</button>
+  <button onClick="{{ goShop }}" aria-label="{{ shopNav }}" style="position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0 0; border: 0; background: none; color: {{ nShop }}">
+    <svg width="25" height="25" viewBox="0 0 25 25" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h18l-2 11h-14l-2-11ZM8 10l3-6M17 10l-3-6"></path></svg>Einkauf
+    <sc-if value="{{ shopOpen }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: 0; left: 54%; min-width: 21px; box-sizing: border-box; padding: 0 5px; border-radius: 11px; background: #4F5A2E; color: #FBF7EF; font-size: 13px; line-height: 21px; text-align: center">{{ shopOpen }}</span></sc-if></button>
+  <button onClick="{{ goFavs }}" style="display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 5px 0 0; border: 0; background: none; color: {{ nFavs }}">
+    <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round" aria-hidden="true"><path d="M12 20S3.500 15 3.500 9A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 8.500 2C20.500 15 12 20 12 20Z"></path></svg>Gemerkt</button>
+  <button onClick="{{ goSpeak }}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 0; border: 0; border-radius: 18px; background: #E0832F; color: #2B2018; font-weight: 800">
+    <svg width="25" height="25" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="3.400" stroke-linecap="round" aria-hidden="true"><rect x="13.500" y="4" width="11" height="19" rx="5.500" fill="currentColor"></rect><path d="M7.500 18.500a11.500 11.500 0 0 0 23 0M19 30v5"></path></svg>Neu</button>
+</nav>
+</sc-if>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+  <div role="status" style="position: absolute; left: 20px; right: 20px; bottom: 92px; padding: 14px 18px; border-radius: 16px; background: #3B2F25; color: #FBF7EF; font-weight: 700; text-align: center">{{ toastText }}</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"start":{"editor":"enum","options":["home","recipe","speak","review","shop","edit","cook"],"default":"home"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const start = props.start ?? 'home';
+    this.said = 'Also, das ist der Kartoffelsalat von Oma. Du nimmst ein Kilo Kartoffeln, festkochende, und kochst die mit Schale, äh, so zwanzig Minuten. Dann pellen und in Scheiben, solange sie noch warm sind. Ach ja, eine Zwiebel, ganz fein. Dann kommen 250 Milliliter heiße Brühe drüber, 40, nee, 60 Milliliter Essig und 20 Gramm Senf. Halbe Stunde ziehen lassen. Und zum Schluss 50 Milliliter Öl und Schnittlauch drauf.';
+    this.state = {
+      screen: start === 'edit' ? 'review' : start, id: 'curry', from: 'home', tags: [], q: '', newTag: null, step: 0, timers: {}, portions: 4, shop: start === 'shop' ? { curry: 6, bowl: 4 } : {}, got: {}, favs: { suppe: true, bowl: true },
+      phase: 'idle', words: 0, toast: false, salt: true, ask: null, err: '', dragId: null, draft: null,
+      recipes: [
+        { id: 'bowl', title: 'Reisbowl mit Ei und Edamame', by: 'Mama', time: 25, tags: ['Schnell', 'Asia', 'Vegetarisch'], img: './illustrationen/bowl.svg', alt: 'Bowl mit Reis, Gurke, Möhren, Edamame und Ei',
+          ings: [[300, 'g', 'Sushireis'], [4, '', 'Eier'], [200, 'g', 'Edamame'], [2, '', 'Möhren'], [1, '', 'Gurke'], [60, 'ml', 'Sojasauce'], [20, 'g', 'Sesam']],
+          steps: ['Reis waschen und nach Packung garen.', 'Eier 7 Minuten kochen, abschrecken und halbieren.', 'Möhren raspeln, Gurke in Scheiben schneiden, Edamame 4 Minuten blanchieren.', 'Alles auf dem Reis anrichten, mit Sojasauce beträufeln und Sesam darüberstreuen.'] },
+        { id: 'puffer', title: 'Zucchinipuffer mit Feta', by: 'dir', mine: true, time: 30, tags: ['Vegetarisch', 'Heißluftfritteuse'], img: './illustrationen/puffer.svg', alt: 'Teller mit goldbraunen Zucchinipuffern und Joghurtdip',
+          ings: [[600, 'g', 'Zucchini'], [150, 'g', 'Feta'], [2, '', 'Eier'], [100, 'g', 'Mehl'], [200, 'g', 'Joghurt'], [10, 'g', 'Minze']],
+          steps: ['Zucchini grob raspeln, salzen, 10 Minuten stehen lassen und kräftig ausdrücken.', 'Mit zerbröseltem Feta, Eiern und Mehl verrühren und kleine Puffer formen.', 'Bei 190 °C etwa 14 Minuten in der Heißluftfritteuse backen, nach der Hälfte wenden.', 'Joghurt mit gehackter Minze verrühren und dazu reichen.'] },
+        { id: 'curry', title: 'Kürbiscurry mit Kichererbsen', by: 'Mama', time: 35, tags: ['Vegetarisch', 'Asia'], img: './illustrationen/curry.svg', alt: 'Schüssel mit orangem Kürbiscurry, Kichererbsen und Spinat',
+          ings: [[600, 'g', 'Hokkaido-Kürbis'], [240, 'g', 'Kichererbsen, gegart'], [400, 'ml', 'Kokosmilch'], [120, 'g', 'Blattspinat'], [1, '', 'Zwiebel'], [30, 'g', 'Currypaste, rot'], [250, 'g', 'Basmatireis']],
+          steps: ['Reis nach Packung kochen. Kürbis entkernen und in Würfel von etwa 2 cm schneiden, die Schale bleibt dran.', 'Zwiebel fein würfeln und glasig anbraten. Currypaste dazugeben und 1 Minute mitrösten.', 'Kürbis und Kokosmilch zugeben und 15 Minuten sanft köcheln, bis der Kürbis weich ist.', 'Kichererbsen und Spinat unterheben, 3 Minuten ziehen lassen und mit dem Reis servieren.'] },
+        { id: 'suppe', title: 'Omas Kartoffelsuppe', by: 'Oma', time: 45, tags: ['Klassiker', 'Vegetarisch'], img: './illustrationen/suppe.svg', alt: 'Teller mit gelber Kartoffelsuppe, Croûtons und Schnittlauch',
+          ings: [[800, 'g', 'Kartoffeln, mehlig'], [200, 'g', 'Möhren'], [150, 'g', 'Lauch'], [1000, 'ml', 'Gemüsebrühe'], [150, 'ml', 'Sahne'], [100, 'g', 'Brot vom Vortag'], [10, 'g', 'Schnittlauch']],
+          steps: ['Kartoffeln, Möhren und Lauch putzen und klein schneiden.', 'In einem großen Topf anschwitzen, Brühe angießen und 25 Minuten köcheln.', 'Suppe grob stampfen oder pürieren und die Sahne einrühren.', 'Brot würfeln, knusprig rösten und mit Schnittlauch auf die Suppe geben.'] }
+      ].map((x) => ({ ...x, steps: x.steps.map((text, k) => ({ text, img: x.id === 'curry' ? ['./illustrationen/schritt-kuerbis-schneiden.svg', './illustrationen/schritt-zwiebeln-anbraten.svg', './illustrationen/schritt-curry-koecheln.svg', null][k] : null })) }))
+    };
+    this.state.draft = start === 'edit' ? this.draft('edit', this.state.recipes.find((x) => x.mine)) : this.draft('voice');
+    if (start === 'edit') this.state.salt = false;
+  }
+  // One editor for spoken, typed, edited and copied recipes.
+  draft(mode, r) {
+    const id = () => (this.uid = (this.uid || 0) + 1);
+    const step = (text, said = '', img = null) => ({ id: id(), text, said, img });
+    const ing = (a, u, n) => ({ id: id(), a, u: u || 'st', n });
+    const d = { mode, id: null, title: '', time: '', base: 4, tags: [], own: null, auto: './illustrationen/teller.svg', variantOf: '', ings: [], steps: [] };
+    if (mode === 'new') return { ...d, ings: [ing('', 'g', ''), ing('', 'g', ''), ing('', 'g', '')], steps: [step('')] };
+    if (mode === 'voice') return { ...d, title: 'Omas Kartoffelsalat', time: '60', tags: ['Klassiker', 'Vegetarisch'], auto: './illustrationen/salat.svg',
+      ings: [['1', 'kg', 'Kartoffeln, festkochend'], ['1', '', 'Zwiebel'], ['250', 'ml', 'Gemüsebrühe, heiß'], ['60', 'ml', 'Essig'], ['20', 'g', 'Senf'], ['50', 'ml', 'Öl'], ['1', 'Bund', 'Schnittlauch']].map((x) => ing(...x)),
+      steps: [
+        step('Kartoffeln mit Schale etwa 20 Minuten in Wasser gar kochen.', 'kochst die mit Schale, äh, so zwanzig Minuten'),
+        step('Noch warm pellen und in Scheiben schneiden.', 'dann pellen und in Scheiben, solange sie noch warm sind'),
+        step('Zwiebel fein würfeln. Mit heißer Brühe, Essig und Senf über die Kartoffeln geben.', 'ach ja, eine Zwiebel, ganz fein … 40, nee, 60 Milliliter Essig'),
+        step('30 Minuten ziehen lassen. Zum Schluss Öl unterheben und mit Schnittlauch bestreuen.', 'halbe Stunde ziehen lassen, und zum Schluss Öl und Schnittlauch')
+      ] };
+    const variant = mode === 'variant';
+    return { ...d, id: variant ? null : r.id, title: r.title + (variant ? ', meine Variante' : ''), time: String(r.time || ''), base: r.base || 4, tags: [...r.tags], own: r.own || null, auto: r.auto || r.img, variantOf: variant ? r.title : r.variantOf || '',
+      ings: r.ings.map(([v, u, n]) => { const [x, y] = v === null ? [null, u] : this.scale(v, u, 1, false); return ing(x === null ? '' : String(x).replace('.', ','), y, n); }), steps: r.steps.map((s) => step(s.text, '', s.img)) };
+  }
+  edit(mode, r) { this.dirty = false; this.go('review', { draft: this.draft(mode, r), salt: mode === 'voice', ask: null, err: '', newTag: null }); }
+  set(part) { this.dirty = true; this.setState({ draft: { ...this.state.draft, ...part } }); }
+  setRow(list, id, part) { this.set({ [list]: this.state.draft[list].map((x) => x.id === id ? { ...x, ...part } : x) }); }
+  dropRow(list, id) { this.set({ [list]: this.state.draft[list].filter((x) => x.id !== id) }); }
+  moveStep(id, to) {
+    const steps = [...this.state.draft.steps], from = steps.findIndex((x) => x.id === id);
+    if (from < 0 || to < 0 || to >= steps.length || to === from) return;
+    steps.splice(to, 0, steps.splice(from, 1)[0]);
+    this.set({ steps });
+  }
+  photo(e, done) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (!f.type.startsWith('image/')) { this.say('Das ist kein Bild.'); return; }
+    const rd = new FileReader();
+    rd.onload = () => done(rd.result);
+    rd.onerror = () => this.say('Das Bild ließ sich nicht laden.');
+    rd.readAsDataURL(f);
+    e.target.value = '';
+  }
+  grab(id, e) {
+    e.preventDefault();
+    const box = e.currentTarget.closest('[data-steps]'), scroller = box.closest('main');
+    const move = (ev) => {
+      const cards = [...box.querySelectorAll('[data-step]')], me = this.state.draft.steps.findIndex((x) => x.id === id);
+      const to = cards.filter((c, k) => { const b = c.getBoundingClientRect(); return k !== me && b.top + (k > me ? Math.min(60, b.height / 2) : b.height / 2) < ev.clientY; }).length;
+      this.moveStep(id, to);
+      const b = scroller.getBoundingClientRect();
+      if (ev.clientY > b.bottom - 60) scroller.scrollTop += 12; else if (ev.clientY < b.top + 60) scroller.scrollTop -= 12;
+    };
+    this.endDrag = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', this.endDrag); removeEventListener('pointercancel', this.endDrag); this.setState({ dragId: null }); };
+    addEventListener('pointermove', move); addEventListener('pointerup', this.endDrag); addEventListener('pointercancel', this.endDrag);
+    this.setState({ dragId: id });
+  }
+  componentWillUnmount() { if (this.state.dragId) this.endDrag(); clearInterval(this.tick); clearTimeout(this.wait); clearTimeout(this.tt); clearInterval(this.beat); }
+  go(screen, more) { clearInterval(this.tick); clearTimeout(this.wait); this.setState({ screen, toast: false, ...(more || {}) }); }
+  open(id) { const r = this.state.recipes.find((x) => x.id === id); this.go('recipe', { id, portions: this.state.shop[id] ?? r.base ?? 4 }); }
+  mic() {
+    const total = this.said.split(' ').length;
+    if (this.state.phase === 'idle') {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { this.setState({ phase: 'rec', words: total }); return; }
+      this.setState({ phase: 'rec', words: 1 });
+      this.tick = setInterval(() => {
+        const w = this.state.words + 1;
+        if (w >= total) clearInterval(this.tick);
+        this.setState({ words: Math.min(w, total) });
+      }, 150);
+    } else if (this.state.phase === 'rec') {
+      clearInterval(this.tick);
+      this.setState({ phase: 'think', words: total });
+      this.wait = setTimeout(() => this.edit('voice'), 1500);
+    }
+  }
+  save() {
+    const d = this.state.draft;
+    if (!d.title.trim()) { this.setState({ err: 'Gib dem Gericht noch einen Namen.' }); return; }
+    const ings = d.ings.filter((x) => x.n.trim()).map(({ a, u, n }) => {
+      const v = parseFloat(a.replace(',', '.'));
+      if (!(v > 0)) return [null, '', n.trim()];
+      return u === 'kg' ? [v * 1000, 'g', n.trim()] : u === 'l' ? [v * 1000, 'ml', n.trim()] : [v, u === 'st' ? '' : u, n.trim()];
+    });
+    const { shop } = this.state, old = this.state.recipes.find((x) => x.id === d.id), id = old ? old.id : 'neu' + Date.now();
+    const r = { ...(old || { by: 'dir', mine: true }), id, title: d.title.trim(), time: parseInt(d.time, 10) || 0, base: d.base, tags: d.tags, own: d.own, auto: d.auto, img: d.own || d.auto, alt: 'Titelbild ' + d.title.trim(), variantOf: d.variantOf, ings,
+      steps: d.steps.filter((x) => x.text.trim() || x.img).map((x) => ({ text: x.text.trim(), img: x.img })) };
+    this.go('recipe', { recipes: old ? this.state.recipes.map((x) => x.id === id ? r : x) : [r, ...this.state.recipes], id, portions: shop[id] ?? d.base, tags: [] });
+    this.say(old ? 'Änderungen gespeichert.' : 'Gespeichert. Die Familie kann es jetzt nachkochen.');
+  }
+  remove() {
+    const id = this.state.draft.id, shop = { ...this.state.shop }; delete shop[id];
+    this.go('home', { recipes: this.state.recipes.filter((x) => x.id !== id), shop, id: this.state.recipes.find((x) => x.id !== id).id });
+    this.say('Rezept gelöscht.');
+  }
+  say(text) { clearTimeout(this.tt); this.setState({ toast: text }); this.tt = setTimeout(() => this.setState({ toast: false }), 3200); }
+  plural(name, v, u) { return !u && v > 1 ? ({ Zwiebel: 'Zwiebeln', Gurke: 'Gurken' }[name] ?? name) : name; }
+  // Same ingredient and unit from several recipes becomes one line with the summed amount.
+  shopList() {
+    const map = new Map();
+    for (const [id, n] of Object.entries(this.state.shop)) {
+      const r = this.state.recipes.find((x) => x.id === id);
+      if (!r) continue;
+      for (const [v, u, name] of r.ings) {
+        const key = name.trim().toLowerCase() + '|' + (v === null ? 'frei ' : '') + u;
+        const e = map.get(key) ?? { key, name, u, v: v === null ? null : 0 };
+        if (v !== null) e.v += v * n / (r.base || 4);
+        map.set(key, e);
+      }
+    }
+    // Ticked means "have enough": if more is needed later, the line opens again.
+    return [...map.values()].map((e) => ({ ...e, on: e.key in this.state.got && (e.v === null || this.state.got[e.key] >= e.v) }));
+  }
+  // f scales the amount; the author's own amounts (f = 1) are shown exactly as entered.
+  scale(v, u, f, round) {
+    let x = v * f;
+    if ((u === 'g' || u === 'ml') && x >= 1000) return [+(x / 1000).toFixed(2), u === 'g' ? 'kg' : 'l'];
+    if (round && (u === 'g' || u === 'ml')) x = x >= 20 ? Math.round(x / 5) * 5 : Math.round(x);
+    return [+x.toFixed(2), u];
+  }
+  amount(v, u, f = 1, round = f !== 1) {
+    if (v === null) return u || 'etwas';
+    const [x, unit] = this.scale(v, u, f, round);
+    const many = { Prise: 'Prisen', Zehe: 'Zehen', Scheibe: 'Scheiben', Dose: 'Dosen', Packung: 'Packungen' };
+    return x.toLocaleString('de-DE', { maximumFractionDigits: 2 }) + (unit ? ' ' + (x > 1 && many[unit] || unit) : '');
+  }
+  allTags() {
+    const all = ['Vegetarisch', 'Schnell', 'Asia', 'Heißluftfritteuse', 'Klassiker'];
+    for (const x of [...this.state.recipes.flatMap((r) => r.tags), ...(this.state.draft ? this.state.draft.tags : [])]) if (!all.includes(x)) all.push(x);
+    return all;
+  }
+  addTag(e) {
+    e.preventDefault();
+    const name = (this.state.newTag || '').trim().replace(/\s+/g, ' ');
+    if (!name) { this.setState({ newTag: null }); return; }
+    const tag = this.allTags().find((x) => x.toLowerCase() === name.toLowerCase()) || name[0].toUpperCase() + name.slice(1), d = this.state.draft;
+    if (!d.tags.includes(tag)) this.set({ tags: [...d.tags, tag] });
+    this.setState({ newTag: null });
+  }
+  // Which ingredients does a step mention? Compares word stems, so "Reis" finds "Basmatireis".
+  needs(r, text) {
+    const said = (text.toLowerCase().match(/[a-zäöüß]+/g) || []);
+    const own = r.ings.flatMap(([, , n]) => n.split(',')[0].toLowerCase().match(/[a-zäöüß]+/g) || []);
+    const hit = (w) => said.some((x) => x === w || (w.length > 3 && x.length > 3 && (x.startsWith(w.slice(0, -1)) || (!own.includes(x) && (w.endsWith(x) || w.endsWith(x.slice(0, -1)))))));
+    return r.ings.filter(([, , n]) => (n.split(',')[0].toLowerCase().match(/[a-zäöüß]+/g) || []).some((w) => w.length > 1 && hit(w)))
+      .map(([v, u, n]) => ({ name: this.plural(n, v === null ? 1 : v * this.state.portions / (r.base || 4), u), amount: v === null && !u ? '' : this.amount(v, u, this.state.portions / (r.base || 4)) }));
+  }
+  clock(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  tapTimer(k, min) {
+    const timers = { ...this.state.timers };
+    if (timers[k]) delete timers[k]; else timers[k] = Date.now() + min * 60000;
+    this.setState({ timers });
+    clearInterval(this.beat);
+    if (Object.keys(timers).length) this.beat = setInterval(() => this.forceUpdate(), 500);
+  }
+  cook(r) {
+    const s = this.state, k = Math.min(s.step, r.steps.length - 1), step = r.steps[k] || { text: '', img: null }, last = k >= r.steps.length - 1;
+    const needs = this.needs(r, step.text), m = step.text.match(/(\d+)\s*(?:Minuten?|Min\b)/), end = s.timers[k], left = end ? end - Date.now() : 0, n = step.text.length;
+    const others = Object.keys(s.timers).filter((x) => +x !== k).map((x) => 'Schritt ' + (+x + 1) + (s.timers[x] > Date.now() ? ': noch ' + this.clock(s.timers[x] - Date.now()) : ': Zeit ist um!'));
+    const stop = () => { clearInterval(this.beat); this.go('recipe', { timers: {} }); };
+    return {
+      n: k + 1, total: r.steps.length, title: r.title, text: step.text, img: step.img, alt: 'Foto zu Schritt ' + (k + 1), needs,
+      panel: !step.img && needs.length > 0, inline: !!step.img && needs.length > 0, cls: 'mw-text' + (n > 150 ? ' l' : n > 85 ? ' m' : ''), other: others.join('   '),
+      prevVis: k ? 'block' : 'none', prev: () => this.setState({ step: k - 1 }), nextLabel: last ? 'Fertig' : 'Weiter',
+      next: () => { if (last) { stop(); this.say('Guten Appetit!'); } else this.setState({ step: k + 1 }); }, close: stop,
+      timer: !m ? '' : !end ? 'Timer ' + m[1] + ' min' : left > 0 ? this.clock(left) + ' stoppen' : 'Zeit ist um!', tapTimer: () => this.tapTimer(k, +m[1]),
+      timerBg: end && left <= 0 ? '#A8321E' : end ? '#E0832F' : '#DDE0BF', timerFg: end && left <= 0 ? '#FFFFFF' : end ? '#2B2018' : '#3E4822'
+    };
+  }
+  renderVals() {
+    const s = this.state, scr = s.screen;
+    const mins = (x) => x.time ? ' · ' + x.time + ' Minuten' : '';
+    const card = (r) => ({ ...r, mins: mins(r), open: () => this.open(r.id) });
+    const r = s.recipes.find((x) => x.id === s.id);
+    const fav = !!s.favs[r.id];
+    const q = s.q.trim().toLowerCase();
+    const isSearch = scr === 'search';
+    const rows = (isSearch
+      ? s.recipes.filter((x) => !q || [x.title, x.by, ...x.tags, ...x.ings.map((i) => i[2])].join(' ').toLowerCase().includes(q))
+      : s.recipes.filter((x) => s.favs[x.id])).map(card);
+    const nav = (on) => on ? '#4F5A2E' : '#6B5B49';
+    const d = s.draft;
+    const list = this.shopList(), openCount = list.filter((x) => !x.on).length;
+    const onList = s.shop[r.id], same = onList === s.portions;
+    const leave = () => d.mode === 'voice' ? this.go('speak', { phase: 'idle', words: 0, ask: null }) : d.mode === 'new' ? this.go('home', { ask: null }) : this.go('recipe', { ask: null });
+    const pw = (n) => n + (n === 1 ? ' Portion' : ' Portionen');
+    const chip = (label, on, pick) => ({ label, on, pick, bg: on ? '#4F5A2E' : '#FFFBF3', fg: on ? '#FBF7EF' : '#3B2F25', line: on ? '#4F5A2E' : '#CDBB97' });
+    const used = this.allTags().filter((x) => s.recipes.some((y) => y.tags.includes(x)));
+    const home = s.recipes.filter((x) => s.tags.every((y) => x.tags.includes(y))).map(card);
+    return {
+      isCook: scr === 'cook', rootMax: scr === 'cook' ? 'none' : '480px', ck: this.cook(r), canCook: r.steps.length > 0, startCook: () => this.go('cook', { step: 0, timers: {} }),
+      isShop: scr === 'shop', nShop: nav(scr === 'shop'), goShop: () => this.go('shop'),
+      shopOpen: openCount || '', shopNav: 'Einkauf, ' + openCount + ' offen', shopEmpty: list.length === 0, shopFull: list.length > 0,
+      shopStatus: openCount ? 'Noch ' + openCount + ' von ' + list.length + ' Zutaten offen' : 'Alles da. Viel Spaß beim Kochen!',
+      shopLabel: !onList ? 'Auf die Einkaufsliste' : same ? 'Steht auf der Einkaufsliste' : 'Liste auf ' + pw(s.portions) + ' ändern',
+      shopBg: onList && same ? '#DDE0BF' : '#4F5A2E', shopFg: onList && same ? '#3E4822' : '#FBF7EF',
+      shopPress: () => {
+        if (onList && same) { this.go('shop'); return; }
+        this.setState({ shop: { ...s.shop, [r.id]: s.portions } });
+        this.say('Zutaten für ' + pw(s.portions) + ' stehen auf der Liste.');
+      },
+      shopRecipes: s.recipes.filter((x) => s.shop[x.id]).map((x) => ({ title: x.title, img: x.img, portions: pw(s.shop[x.id]), dropLabel: x.title + ' von der Liste nehmen', drop: () => { const n = { ...s.shop }; delete n[x.id]; this.setState({ shop: n }); } })),
+      shopItems: list.slice().sort((a, b) => a.on - b.on).map((x) => ({ name: this.plural(x.name, x.v, x.u), amount: this.amount(x.v !== null && x.u !== 'g' && x.u !== 'ml' ? Math.ceil(x.v) : x.v, x.u, 1, true), on: x.on, fg: x.on ? '#6B5B49' : '#3B2F25', box: x.on ? '#4F5A2E' : 'transparent', deco: x.on ? 'line-through' : 'none',
+        toggle: () => { const g = { ...s.got }; if (x.on) delete g[x.key]; else g[x.key] = x.v; this.setState({ got: g }); } })),
+      shopClear: () => this.setState({ shop: {}, got: {} }),
+      isHome: scr === 'home', isList: isSearch || scr === 'favs', isSearch, isRecipe: scr === 'recipe', isSpeak: scr === 'speak', isReview: scr === 'review',
+      showNav: !['speak', 'review', 'cook'].includes(scr), toast: !!s.toast, toastText: s.toast || '',
+      nHome: nav(scr === 'home'), nSearch: nav(isSearch), nFavs: nav(scr === 'favs'),
+      goHome: () => this.go('home'), goSearch: () => this.go('search'), goFavs: () => this.go('favs'),
+      goSpeak: () => this.go('speak', { phase: 'idle', words: 0 }),
+      chips: [chip('Alle', !s.tags.length, () => this.setState({ tags: [] })), ...used.map((x) => { const on = s.tags.includes(x); return chip(x, on, () => this.setState({ tags: on ? s.tags.filter((y) => y !== x) : [...s.tags, x] })); })],
+      homeList: home, homeEmpty: !home.length,
+      listTitle: isSearch ? 'Suche' : 'Gemerkt', rows, noRows: rows.length === 0,
+      emptyText: isSearch ? 'Dazu gibt es noch kein Rezept. Vielleicht erzählst du uns eins?' : 'Tippe in einem Rezept auf das Herz, dann findest du es hier wieder.',
+      q: s.q, setQ: (e) => this.setState({ q: e.target.value }),
+      rec: {
+        ...r, fav, heart: fav ? '#E0832F' : 'none',
+        toggleFav: () => this.setState({ favs: { ...s.favs, [r.id]: !fav } }),
+        ings: r.ings.map(([v, u, name]) => ({ name: this.plural(name, v === null ? 1 : v * s.portions / (r.base || 4), u), amount: this.amount(v, u, s.portions / (r.base || 4)) })),
+        meta: 'Von ' + r.by + mins(r), edit: () => this.edit(r.mine ? 'edit' : 'variant', r), editLabel: r.mine ? 'Rezept bearbeiten' : 'Eigene Variante anlegen',
+        stepRows: r.steps.map((x, k) => ({ n: k + 1, text: x.text, img: x.img, alt: 'Foto zu Schritt ' + (k + 1) }))
+      },
+      portions: s.portions, portionWord: s.portions === 1 ? 'Portion' : 'Portionen',
+      less: () => this.setState({ portions: Math.max(1, s.portions - 1) }), more: () => this.setState({ portions: Math.min(20, s.portions + 1) }),
+      isIdle: s.phase === 'idle', isRec: s.phase === 'rec', hasText: s.phase !== 'idle',
+      speakTitle: { idle: 'Erzähl mir dein Rezept', rec: 'Ich höre zu …', think: 'Ich räume auf …' }[s.phase],
+      micLabel: { idle: 'Antippen und loslegen', rec: 'Fertig erzählt', think: 'Einen Moment' }[s.phase],
+      spoken: this.said.split(' ').slice(0, s.words).join(' '), mic: () => this.mic(),
+      bars: [14, 24, 34, 20, 38, 28, 16, 36, 40, 22, 32, 18, 36, 26, 14].map((h, k) => ({ h, d: 0.7 + (k % 5) * 0.13 })),
+      dTitle: d.title, setTitle: (e) => { this.set({ title: e.target.value }); if (s.err) this.setState({ err: '' }); }, edErr: s.err,
+      edHead: { voice: 'Passt das so?', new: 'Neues Rezept', edit: 'Rezept bearbeiten', variant: 'Deine Variante' }[d.mode],
+      edSub: { voice: 'Alles lässt sich antippen und ändern.', new: 'Nur der Name ist Pflicht, der Rest geht auch später.', edit: 'Deine Änderungen sehen alle in der Familie.', variant: 'Das Original bleibt, wie es ist.' }[d.mode],
+      edImg: d.own || d.auto, edOwnImg: !!d.own, edImgNote: d.own ? 'Dein Foto' : 'Automatisch gezeichnet', edImgBtn: d.own ? 'Ersetzen' : 'Eigenes Foto',
+      setImg: (e) => this.photo(e, (own) => this.set({ own })), dropImg: () => this.set({ own: null }),
+      edTime: d.time, setTime: (e) => this.set({ time: e.target.value.replace(/\D/g, '').slice(0, 4) }),
+      edBase: d.base, edPortions: pw(d.base), edLess: () => this.set({ base: Math.max(1, d.base - 1) }), edMore: () => this.set({ base: Math.min(20, d.base + 1) }),
+      edTags: this.allTags().map((x) => { const on = d.tags.includes(x); return chip(x, on, () => this.set({ tags: on ? d.tags.filter((y) => y !== x) : [...d.tags, x] })); }),
+      tagOpen: s.newTag !== null, tagClosed: s.newTag === null, newTag: s.newTag || '', openTag: () => { this.setState({ newTag: '' }); setTimeout(() => { const f = document.getElementById('neue-kategorie'); if (f) f.focus(); }, 60); }, setNewTag: (e) => this.setState({ newTag: e.target.value }), addTag: (e) => this.addTag(e),
+      askSalt: s.salt, saltNo: () => this.setState({ salt: false }),
+      saltYes: () => { this.setState({ salt: false }); this.set({ ings: [...d.ings, { id: 'salz', a: '', u: 'st', n: 'Salz und Pfeffer' }] }); },
+      dIngs: d.ings.map((x) => ({ a: x.a, u: x.u, n: x.n, rows: x.n.length > 17 ? 2 : 1, setU: (e) => this.setRow('ings', x.id, { u: e.target.value }), dropLabel: (x.n || 'Zutat') + ' entfernen', setA: (e) => this.setRow('ings', x.id, { a: e.target.value.replace('.', ',').replace(/[^\d,]/g, '').slice(0, 6) }), setN: (e) => this.setRow('ings', x.id, { n: e.target.value.replace(/\n/g, ' ') }), drop: () => this.dropRow('ings', x.id) })),
+      addIng: () => this.set({ ings: [...d.ings, { id: 'i' + Date.now(), a: '', u: 'g', n: '' }] }),
+      edStepHint: d.mode === 'voice' ? 'Oben, was du gesagt hast. Darunter, was daraus wurde.' : 'Am Punktegriff ziehen oder mit den Pfeilen verschieben.',
+      dSteps: d.steps.map((x, k) => {
+        const n = k + 1, last = k === d.steps.length - 1, label = 'Schritt ' + n;
+        return { n, label, said: x.said, text: x.text, img: x.img, noImg: !x.img, rows: Math.max(2, Math.ceil(x.text.length / 34)), op: s.dragId === x.id ? 0.8 : 1, ring: s.dragId === x.id ? '#E0832F' : 'transparent',
+          set: (e) => this.setRow('steps', x.id, { text: e.target.value }), setImg: (e) => this.photo(e, (img) => this.setRow('steps', x.id, { img })), dropImg: () => this.setRow('steps', x.id, { img: null }),
+          grab: (e) => this.grab(x.id, e), up: () => this.moveStep(x.id, k - 1), down: () => this.moveStep(x.id, k + 1), drop: () => this.dropRow('steps', x.id),
+          upC: k ? '#4F5A2E' : '#CDBB97', downC: last ? '#CDBB97' : '#4F5A2E', grabLabel: label + ' ziehen', upLabel: label + ' nach oben', downLabel: label + ' nach unten', dropLabel: label + ' entfernen' };
+      }),
+      addStep: () => this.set({ steps: [...d.steps, { id: 's' + Date.now(), text: '', said: '', img: null }] }),
+      goManual: () => this.edit('new'),
+      canDelete: d.mode === 'edit', ask: !!s.ask, noAsk: !s.ask, askText: s.ask === 'delete' ? 'Rezept für alle löschen?' : 'Deine Änderungen verwerfen?', askYesText: s.ask === 'delete' ? 'Löschen' : 'Verwerfen',
+      askDelete: () => this.setState({ ask: 'delete' }), askNo: () => this.setState({ ask: null }), askYes: () => { if (s.ask === 'delete') this.remove(); else leave(); },
+      cancelText: d.mode === 'voice' ? 'Neu erzählen' : 'Abbrechen', cancel: () => { if (this.dirty) this.setState({ ask: 'discard' }); else leave(); },
+      save: () => this.save()
+    };
+  }
+}
+</script>
+</body>
+</html>
