@@ -36,5 +36,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # Without the commit first, that has to work too.
       - run: docker compose build
-      - run: sudo scripts/test-container.sh
+      - run: |
+          export MUNDWERK_COMMIT="$(git rev-parse --short=7 HEAD)"
+          docker compose build
+          sudo MUNDWERK_COMMIT="$MUNDWERK_COMMIT" scripts/test-container.sh

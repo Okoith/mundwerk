@@ -4,7 +4,9 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY shared shared
 COPY client client
-RUN npm run build
+# Only for display. After the installation, so that a new commit does not repeat it.
+ARG MUNDWERK_COMMIT=""
+RUN MUNDWERK_COMMIT="$MUNDWERK_COMMIT" npm run build
 
 FROM node:26.15.1-trixie-slim AS dependencies
 WORKDIR /app
