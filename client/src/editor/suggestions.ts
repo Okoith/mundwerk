@@ -1,3 +1,4 @@
+import type { KnownIngredient } from '../../../shared/ingredient-list.ts';
 import { searchTerms, searchText } from '../../../shared/search.ts';
 
 export interface Suggestion {
@@ -14,17 +15,12 @@ export interface Known {
 
 const MAX_SUGGESTIONS = 5;
 
-/** The most frequent come first, as in the file. */
-export const parseIngredients = (csv: string): Known[] =>
-  csv
-    .split(/\r?\n/)
-    .slice(1)
-    .filter(Boolean)
-    .map((line) => {
-      const [name = '', plural = '', synonyms = ''] = line.split(';');
-      const word = (isSynonym: boolean) => (text: string) => ({ text, searched: ` ${searchText(text)}`, isSynonym });
-      return { name, words: [...[name, plural].filter(Boolean).map(word(false)), ...synonyms.split('|').filter(Boolean).map(word(true))] };
-    });
+/** Prepares the list for searching, its order stays. */
+export const prepareSuggestions = (list: KnownIngredient[]): Known[] =>
+  list.map(({ name, plural, synonyms }) => {
+    const word = (isSynonym: boolean) => (text: string) => ({ text, searched: ` ${searchText(text)}`, isSynonym });
+    return { name, words: [...[name, plural].filter(Boolean).map(word(false)), ...synonyms.map(word(true))] };
+  });
 
 const lower = (text: string) => text.trim().toLocaleLowerCase('de');
 

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { LIMITS } from '../../../shared/recipe.ts';
-import { GrowingText } from './GrowingText.tsx';
+import { GrowingText } from '../components/GrowingText.tsx';
 import { suggestIngredients } from './ingredients.ts';
 import type { Suggestion } from './suggestions.ts';
 

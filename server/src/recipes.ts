@@ -20,7 +20,7 @@ const DAY = 24 * 60 * 60 * 1000;
 interface RecipeRow {
   id: string;
   title: string;
-  origin: string;
+  description: string;
   minutes: number | null;
   base_portions: number;
   author_id: string;
@@ -42,7 +42,6 @@ const collator = new Intl.Collator('de');
 const summarize = (row: RecipeRow): RecipeSummary => ({
   id: row.id,
   title: row.title,
-  origin: row.origin,
   minutes: row.minutes,
   coverImageId: row.cover_image_id,
   tags: (JSON.parse(row.tag_names) as string[]).sort(collator.compare),
@@ -121,15 +120,15 @@ export class Recipes {
       // Two changes within a millisecond still need different versions.
       const time = Math.max(this.#now(), row ? Date.parse(row.updated_at) + 1 : 0);
       const now = new Date(time).toISOString();
-      const values = [content.title, content.origin, content.minutes, content.basePortions, content.coverImageId, now];
+      const values = [content.title, content.description, content.minutes, content.basePortions, content.coverImageId, now];
       if (row) {
         this.#db
-          .prepare('UPDATE recipes SET title = ?, origin = ?, minutes = ?, base_portions = ?, cover_image_id = ?, updated_at = ? WHERE id = ?')
+          .prepare('UPDATE recipes SET title = ?, description = ?, minutes = ?, base_portions = ?, cover_image_id = ?, updated_at = ? WHERE id = ?')
           .run(...values, id);
       } else {
         this.#db
           .prepare(
-            `INSERT INTO recipes (title, origin, minutes, base_portions, cover_image_id, updated_at, id, author_id, created_at)
+            `INSERT INTO recipes (title, description, minutes, base_portions, cover_image_id, updated_at, id, author_id, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(...values, id, user.id, now);
@@ -208,9 +207,9 @@ export class Recipes {
     }
   }
 
-  /** Whether a client that knows nothing about photos would throw some away. */
-  hasImages(id: string): boolean {
-    return this.#usedImages(id).size > 0;
+  /** What an app that does not know these fields yet would throw away by saving. */
+  richParts(id: string): { hasImages: boolean; hasDescription: boolean } {
+    return { hasImages: this.#usedImages(id).size > 0, hasDescription: Boolean(this.#row(id)?.description) };
   }
 
   #usedImages(id: string): Set<string> {
@@ -250,6 +249,7 @@ export class Recipes {
   #describe(row: RecipeRow, user: User): Recipe {
     return {
       ...summarize(row),
+      description: row.description,
       basePortions: row.base_portions,
       updatedAt: row.updated_at,
       canEdit: mayEdit(user, row),

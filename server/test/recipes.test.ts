@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { cpSync } from 'node:fs';
+import { cpSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { UNITS } from '../../shared/amounts.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
 import { startCleanup } from '../src/cleanup.ts';
+import { SearchIndex } from '../src/search.ts';
 import { DAY, startApi } from './api-helpers.ts';
 import { tempDir } from './helpers.ts';
 
 const soup = (changes = {}) => ({
   title: 'Mondsuppe',
-  origin: '',
+  description: '',
   minutes: 40,
   basePortions: 4,
   tags: ['Klassiker'],
@@ -50,7 +51,7 @@ test('a recipe comes back the way it was entered, newest first, for everyone', a
   const { cook, other, create, clock, db } = await kitchen(t);
   const first = await create();
   clock.time += 1000;
-  const second = await create(other, { title: 'Wolkenkuchen', origin: 'Oma', minutes: null });
+  const second = await create(other, { title: 'Wolkenkuchen', description: 'Von Oma.\nMit Zucker.', minutes: null });
 
   const { body } = await other.send('GET', `/recipes/${first.id}`);
   const { id, updatedAt, author, canEdit, isFavorite, ...content } = body;
@@ -63,7 +64,7 @@ test('a recipe comes back the way it was entered, newest first, for everyone', a
   });
   const list = (await cook.send('GET', '/recipes')).body;
   assert.deepEqual(list.map((recipe: { id: string }) => recipe.id), [second.id, first.id]);
-  assert.equal(list[0].origin, 'Oma');
+  assert.equal((await cook.send('GET', `/recipes/${second.id}`)).body.description, 'Von Oma.\nMit Zucker.');
 });
 
 test('without a login or with a foreign account nothing can be read or changed', async (t) => {
@@ -235,7 +236,7 @@ test('the server refuses what does not fit, and keeps the old version whole', as
     'no title': { title: '  ' },
     'title too long': { title: 'x'.repeat(121) },
     'title is no text': { title: { $ne: 1 } },
-    'origin too long': { origin: 'x'.repeat(61) },
+    'description too long': { description: 'x'.repeat(501) },
     'no portions': { basePortions: 0 },
     'too many portions': { basePortions: 21 },
     'half a portion': { basePortions: 1.5 },
@@ -305,8 +306,58 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();
+});
+
+test('an older app neither removes a description nor loses its own field', async (t) => {
+  const { cook, create, put } = await kitchen(t);
+  const { description, ...old } = soup();
+  assert.equal(description, '');
+  const recipe = await create(cook, { description: 'Schmeckt am zweiten Tag besser.' });
+  const reply = await put(cook, recipe.id, { ...old, title: 'Neu' }, recipe.updatedAt);
+  assert.equal(reply.status, 400);
+  assert.match(reply.body.error, /eine Beschreibung.*neue Version/);
+  assert.equal((await cook.send('GET', `/recipes/${recipe.id}`)).body.description, 'Schmeckt am zweiten Tag besser.');
+  // Removing it on purpose works.
+  assert.equal((await put(cook, recipe.id, soup(), recipe.updatedAt)).body.description, '');
+
+  for (const [origin, expected] of [['Oma', 'Von Oma'], ['von Oma', 'Von Oma'], [' ', ''], [undefined, '']]) {
+    assert.equal((await put(cook, randomUUID(), { ...old, origin })).body.description, expected);
+  }
+});
+
+test('the field for whom a recipe is from becomes its description', (t) => {
+  const dataDir = tempDir(t);
+  const before = tempDir(t);
+  for (const name of readdirSync(config.migrationsDir)) {
+    if (name < '007') cpSync(path.join(config.migrationsDir, name), path.join(before, name));
+  }
+  const old = openDatabase(dataDir, before).db;
+  const time = '2026-01-01T00:00:00.000Z';
+  old.prepare('INSERT INTO users (id, name, name_key, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run('u', 'Koch', 'koch', 'x', time);
+  const add = old.prepare(
+    `INSERT INTO recipes (id, title, origin, base_portions, author_id, created_at, updated_at, deleted_at) VALUES (?, 'Suppe', ?, 4, 'u', '${time}', '${time}', ?)`,
+  );
+  const cases: [string, string][] = [['', ''], ['   ', ''], ['Oma', 'Von Oma'], [' Tante Übermut ', 'Von Tante Übermut'], ['von Oma', 'Von Oma'], ['Von Opa', 'Von Opa'], ['Vonstein', 'Von Vonstein'], ["O'Kelly; 100%", "Von O'Kelly; 100%"], ['x'.repeat(60), `Von ${'x'.repeat(60)}`]];
+  cases.forEach(([origin], index) => add.run(String(index), origin, null));
+  add.run('trash', 'Oma', time);
+  old.prepare("INSERT INTO steps (id, recipe_id, position, text) VALUES ('s', '2', 0, 'Kochen.')").run();
+  old.prepare("INSERT INTO favorites (user_id, recipe_id, created_at) VALUES ('u', '2', ?)").run(time);
+  old.close();
+
+  const { db, applied } = openDatabase(dataDir, config.migrationsDir);
+  t.after(() => db.close());
+  assert.deepEqual(applied, ['007-description.sql']);
+  const description = db.prepare('SELECT description FROM recipes WHERE id = ?').pluck();
+  cases.forEach(([origin, expected], index) => assert.equal(description.get(String(index)), expected, origin));
+  assert.equal(description.get('trash'), 'Von Oma');
+  // Otherwise everybody with an open editor would be told that someone else changed the recipe.
+  assert.equal(db.prepare('SELECT count(*) FROM recipes WHERE updated_at <> ?').pluck().get(time), 0);
+  assert.equal(db.prepare('SELECT count(*) FROM steps').pluck().get(), 1);
+  assert.equal(db.prepare('SELECT count(*) FROM favorites').pluck().get(), 1);
+  new SearchIndex(db).rebuild();
+  assert.deepEqual(new SearchIndex(db).find('übermut'), ['3']);
 });

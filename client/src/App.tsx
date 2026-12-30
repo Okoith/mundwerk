@@ -20,7 +20,7 @@ import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
 import { usePageMemory } from './history.ts';
 import { useSessionState } from './session.tsx';
-import { useKeyboardSpace } from './useKeyboardSpace.ts';
+import { useKeyboardSpace } from './keyboard.ts';
 import { forgetLists } from './useLoad.ts';
 
 export function App() {

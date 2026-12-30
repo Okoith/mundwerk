@@ -43,7 +43,7 @@ async function studio(t: TestContext) {
       baseVersion,
       recipe: {
         title: 'Mondsuppe',
-        origin: '',
+        description: '',
         minutes: null,
         basePortions: 4,
         tags: [],

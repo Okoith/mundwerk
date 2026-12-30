@@ -64,6 +64,15 @@ export const CameraIcon = lineIcon(
 
 export const PictureIcon = lineIcon(22, 2, <path d="M3 4.500h16v13H3ZM4 16l4.500-5 3.500 3.500 2.500-2.500 4 4M14 8.500h.01" />);
 
+export const ClockIcon = lineIcon(
+  22,
+  2.4,
+  <>
+    <circle cx="11" cy="11" r="8" />
+    <path d="M11 6.5V11l3 2" />
+  </>,
+);
+
 export const BackIcon = lineIcon(22, 2.4, <path d="M13.5 4.5 7 11l6.5 6.5" />);
 
 export const ForwardIcon = lineIcon(22, 2.4, <path d="M8.5 4.5 15 11l-6.5 6.5" />);

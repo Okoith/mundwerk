@@ -117,7 +117,7 @@ echo "ok: the server itself needed at most $(docker compose exec -T app sh -c 'c
 media() { call -o "${2:-/dev/null}" -w '%{http_code}' "$app/media/$1"; }
 recipe="11111111-1111-4111-8111-111111111111"
 expect "recipe with a photo" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app/api/recipes/$recipe" --json "{\"baseVersion\":null,\"recipe\":{
-  \"title\":\"Mondsuppe\",\"origin\":\"\",\"minutes\":null,\"basePortions\":4,\"tags\":[],\"coverImageId\":\"$photo\",\"ingredients\":[],\"steps\":[]}}")" 200
+  \"title\":\"Mondsuppe\",\"description\":\"\",\"minutes\":null,\"basePortions\":4,\"tags\":[],\"coverImageId\":\"$photo\",\"ingredients\":[],\"steps\":[]}}")" 200
 expect "photo for people with an account" "$(media "$photo.webp" photos/before.webp)" 200
 expect "photo without a login" "$(cookie='' media "$photo.webp")" 401
 

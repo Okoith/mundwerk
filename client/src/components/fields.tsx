@@ -1,4 +1,5 @@
-import { type InputHTMLAttributes, type ReactNode, useId, useState } from 'react';
+import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, useId, useState } from 'react';
+import { GrowingText } from './GrowingText.tsx';
 
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -32,6 +33,36 @@ export function TextField({ label, hint, className = '', ...props }: FieldProps)
         id={id}
         className={`${inputLook} ${className}`}
         aria-describedby={hint ? `${id}-hint` : undefined}
+        {...props}
+      />
+    </Frame>
+  );
+}
+
+interface TextAreaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange'> {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange(value: string): void;
+  /** Long lines are wrapped, but there are no paragraphs. */
+  singleLine?: boolean;
+}
+
+/** Grows with its text, so that the end of it can always be seen and reached. */
+export function TextArea({ label, hint, singleLine = false, className = '', onChange, onKeyDown, ...props }: TextAreaProps) {
+  const id = useId();
+  return (
+    <Frame id={id} label={label} hint={hint}>
+      <GrowingText
+        id={id}
+        look={`min-h-13 rounded-knopf border-[1.5px] border-braun-leise bg-creme px-3.5 py-2.5 text-base text-braun ${className}`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        onKeyDown={(event) => {
+          if (singleLine && event.key === 'Enter') event.preventDefault();
+          onKeyDown?.(event);
+        }}
+        // Pasted text can bring line breaks along. One for one, so that the cursor stays in place.
+        onChange={(event) => onChange(singleLine ? event.target.value.replace(/\n/g, ' ') : event.target.value)}
         {...props}
       />
     </Frame>
