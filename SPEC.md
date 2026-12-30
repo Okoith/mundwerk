@@ -80,11 +80,14 @@ Hinweise:
 - Gespeichert wird immer in `g` und `ml`. Ab 1000 zeigt die App `kg` und `l`.
 - Umrechnung: `Menge × gewählte Portionen ÷ base_portions`. Bei den
   ursprünglichen Portionen erscheint die Menge genau wie eingegeben. Umgerechnete
-  `g` und `ml` werden gerundet: ab 20 auf 5er-Schritte, darunter ganzzahlig.
+  `g` und `ml` werden gerundet: ab 20 auf 5er-Schritte, ab 10 ganzzahlig,
+  darunter auf eine Nachkommastelle, mindestens 0,1.
 - Andere Einheiten werden auf zwei Nachkommastellen gerundet. Nichts wird zu 0.
 - Bei `Stück` steht nur die Zahl, also „4 Eier" wie im Mockup.
 - Anzeige mit deutschem Komma. Die Eingabe nimmt Komma und Punkt an. Bei „1.500" fragt
   die App nach, weil 1500 oder 1,5 gemeint sein kann.
+- Als Bruch gehen 1/2, 1/4 und 3/4, auch als ½, ¼ und ¾ und mit ganzer Zahl davor wie
+  „1 1/2". Gespeichert und angezeigt wird die Dezimalzahl.
 - Gerechnet und gerundet wird nur in `shared/amounts.ts`, für Server und Oberfläche.
 
 ## 3. Bildschirme

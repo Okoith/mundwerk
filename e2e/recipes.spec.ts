@@ -106,8 +106,10 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   await edit(page);
   await expect(page.getByLabel('Menge der Zutat 1')).toHaveValue('0,5');
   await page.getByLabel('Menge der Zutat 1').fill('0.75');
+  await page.getByLabel('Menge der Zutat 2').fill('1 1/2');
   await save(page);
   await expect(page.getByText('0,75 kg')).toBeVisible();
+  await expect(page.getByText('1,5 g')).toBeVisible();
 
   await page.getByRole('link', { name: 'Start', exact: true }).click();
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: name })).toBeVisible();
