@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aufnahmetest">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#4F5A2E">
+<title>Mundwerk Aufnahmetest</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#F4ECDD;color:#3B2F25;font:17px/1.5 Nunito,"Trebuchet MS",sans-serif}
+header{background:#4F5A2E;color:#FBF7EF;padding:22px 20px}
+main{max-width:640px;margin:auto;padding:20px}
+h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.15;margin:0}
+h1{font-size:30px}h2{font-size:22px;margin:28px 0 10px}
+p{margin:6px 0}
+.card{background:#FFFBF3;border-radius:18px;padding:14px 16px;margin:0 0 12px;box-shadow:0 2px 0 #DCCBAA}
+button{font:inherit;font-weight:700;min-height:52px;padding:0 20px;border:0;border-radius:16px;background:#4F5A2E;color:#FBF7EF}
+#mic{width:100%;min-height:68px;font-size:20px;background:#E0832F;color:#2B2018;margin:16px 0 8px}
+#mic.on{background:#A8321E;color:#fff}
+button:focus-visible{outline:3px solid #A8541A;outline-offset:2px}
+audio{width:100%;margin-top:8px}
+#status{font-weight:700;min-height:26px}
+.ok{color:#3E4822}.bad{color:#A03A12}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0}
+</style>
+</head>
+<body>
+<header><h1>Mundwerk Aufnahmetest</h1><p id="env"></p></header>
+<main>
+<p>Nimm <b>dreimal hintereinander</b> einen Satz auf, ohne die App zu schließen. Hör dir die erste Aufnahme an, bevor du die zweite machst. In einer davon bitte 5 Sekunden Pause machen.</p>
+<button id="mic">Aufnahme starten</button>
+<p id="status" role="status"></p>
+<div id="list"></div>
+<h2>Ergebnis</h2>
+<button id="copy">Bericht kopieren</button>
+<div class="card" style="margin-top:12px"><pre id="report"></pre></div>
+<p style="font-size:15px">Die Aufnahmen bleiben auf deinem Gerät und verschwinden, wenn du die Seite schließt.</p>
+</main>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const mode = installed ? 'als App vom Home-Bildschirm' : 'im Browser';
+$('env').textContent = 'Gestartet ' + mode;
+const possible = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+const rows = [];
+let rec = null, busy = false, clock = 0, count = 0;
+
+function report() {
+  $('report').textContent = ['Gestartet: ' + mode, 'Gerät: ' + navigator.userAgent, 'Aufnahme möglich: ' + (possible ? 'ja' : 'nein'), '', ...rows].join('\n');
+}
+// Loudest sample of the finished recording: tells a real recording from a silent one.
+async function peak(blob) {
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const audio = await new Ctx(1, 44100, 44100).decodeAudioData(await blob.arrayBuffer());
+  const d = audio.getChannelData(0);
+  let max = 0;
+  for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > max) max = a; }
+  return { max, sec: audio.duration };
+}
+async function start() {
+  busy = true; $('mic').disabled = true; $('status').textContent = 'Mikrofon startet';
+  const t = performance.now();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const wait = ((performance.now() - t) / 1000).toFixed(1), chunks = [];
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((x) => MediaRecorder.isTypeSupported(x));
+    rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => { stream.getTracks().forEach((x) => x.stop()); clearInterval(clock); done(new Blob(chunks, { type: rec.mimeType || type || '' }), wait); };
+    rec.start(1000);
+    const t1 = performance.now();
+    clock = setInterval(() => { $('status').textContent = 'Aufnahme läuft: ' + Math.floor((performance.now() - t1) / 1000) + ' s'; }, 250);
+    $('mic').textContent = 'Aufnahme beenden'; $('mic').classList.add('on');
+  } catch (x) {
+    rows.push('Aufnahme ' + (++count) + ': Fehler ' + x.name + ' ' + x.message);
+    $('status').textContent = x.name === 'NotAllowedError' ? 'Bitte das Mikrofon erlauben.' : 'Aufnahme nicht möglich: ' + x.name;
+    rec = null; report();
+  }
+  busy = false; $('mic').disabled = false;
+}
+async function done(blob, wait) {
+  rec = null;
+  $('mic').textContent = 'Aufnahme starten'; $('mic').classList.remove('on'); $('status').textContent = 'Wird geprüft';
+  const n = ++count;
+  let good = false, info;
+  try {
+    const p = await peak(blob);
+    good = p.max > 0.02;
+    info = p.sec.toFixed(1) + ' s, Lautstärke ' + Math.round(p.max * 100) + ' %';
+  } catch (x) { info = 'nicht lesbar (' + x.name + ')'; }
+  const line = 'Aufnahme ' + n + ': ' + (good ? 'Ton vorhanden' : 'KEIN TON') + ', ' + info + ', ' + Math.round(blob.size / 1024) + ' KB, ' + (blob.type || 'ohne Typ') + ', Start nach ' + wait + ' s';
+  rows.push(line);
+  const card = document.createElement('div'), text = document.createElement('p'), player = document.createElement('audio');
+  card.className = 'card'; text.textContent = 'Aufnahme ' + n + ': ' + (good ? 'Ton vorhanden' : 'kein Ton') + ', ' + info; text.className = good ? 'ok' : 'bad';
+  player.controls = true; player.src = URL.createObjectURL(blob); player.setAttribute('playsinline', '');
+  player.onplay = () => { rows.push('Aufnahme ' + n + ' angehört'); report(); };
+  card.append(text, player); $('list').prepend(card);
+  $('status').textContent = good ? 'Fertig' : 'Es wurde kein Ton aufgenommen.';
+  report();
+}
+$('mic').onclick = () => { if (busy) return; if (rec) rec.stop(); else start(); };
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('report').textContent); $('copy').textContent = 'Kopiert'; }
+  catch (x) { getSelection().selectAllChildren($('report')); $('copy').textContent = 'Text ist markiert, bitte kopieren'; }
+  setTimeout(() => { $('copy').textContent = 'Bericht kopieren'; }, 2500);
+};
+if (!possible) { $('mic').disabled = true; $('mic').textContent = 'Hier nicht verfügbar'; }
+report();
+}
+</script>
+</body>
+</html>
