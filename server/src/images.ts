@@ -1,31 +1,24 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { Database } from 'better-sqlite3';
 import { type RequestHandler, type Request, Router } from 'express';
-import sharp from 'sharp';
 import { MAX_PHOTO_SIZE, UNUSED_IMAGE_DAYS } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
+import { oneAtATime } from './heavy.ts';
 import { imagesPath, uploadsPath } from './paths.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-const FULL_SIZE = 1600;
-const SMALL_SIZE = 800;
-
-// Progressive files and other formats have to be unpacked completely, which takes up to
-// 240 MB at this size. A plain JPEG is read in a reduced size and stays far below that.
-const MAX_PIXELS = 50_000_000;
-const MAX_PIXELS_PLAIN_JPEG = 220_000_000;
 
 const FILE_NAME = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(-klein)?\.webp$/;
 
-// The memory limit of the container matters more than speed, see SPEC.md.
-sharp.cache(false);
-sharp.concurrency(1);
-// Whatever else the library can read is never needed and only a risk.
-sharp.block({ operation: ['VipsForeignLoad'] });
-sharp.unblock({ operation: ['VipsForeignLoadJpeg', 'VipsForeignLoadPng', 'VipsForeignLoadWebp'] });
+/** Exit code of the converter. Anything else is a fault of the server. */
+const UNREADABLE = 3;
+const CONVERTER = path.join(import.meta.dirname, 'convert-photo.ts');
+const run = promisify(execFile);
 
 const smallName = (file: string) => file.replace(/\.webp$/, '-klein.webp');
 
@@ -46,24 +39,21 @@ function checkType(file: string): void {
   throw new HttpError(415, 'Diese Datei ist kein Foto. Es gehen JPG, PNG und WebP.');
 }
 
-/** Turns, shrinks and removes everything but the picture itself, above all the location. */
-async function convert(file: string): Promise<{ full: Buffer; small: Buffer }> {
-  checkType(file);
+/**
+ * Turns, shrinks and removes everything but the picture itself, above all the location.
+ * In a process of its own: that one gives back all of its memory. Inside the server it
+ * would stay in pieces and grow with every photo until the limit of the container.
+ */
+async function convert(source: string, full: string, small: string): Promise<void> {
+  checkType(source);
   try {
-    const options = { limitInputPixels: MAX_PIXELS_PLAIN_JPEG, failOn: 'error' } as const;
-    const { format, isProgressive, width, height } = await sharp(file, options).metadata();
-    if (width * height > MAX_PIXELS && (format !== 'jpeg' || isProgressive)) throw new Error('Too many pixels');
-    const inside = { fit: 'inside', withoutEnlargement: true } as const;
-    // Without "keepMetadata" the output has none.
-    const full = await sharp(file, options)
-      .autoOrient()
-      .resize(FULL_SIZE, FULL_SIZE, inside)
-      .webp({ quality: 80 })
-      .toBuffer();
-    const small = await sharp(full).resize(SMALL_SIZE, SMALL_SIZE, inside).webp({ quality: 75 }).toBuffer();
-    return { full, small };
-  } catch {
-    throw new HttpError(415, 'Dieses Foto lässt sich nicht lesen. Es ist beschädigt oder viel zu groß. Nimm ein anderes.');
+    await run(process.execPath, [CONVERTER, source, full, small], { timeout: 60_000, killSignal: 'SIGKILL' });
+  } catch (error) {
+    const { code } = error as { code?: unknown };
+    if (code === UNREADABLE) {
+      throw new HttpError(415, 'Dieses Foto lässt sich nicht lesen. Es ist beschädigt oder viel zu groß. Nimm ein anderes.');
+    }
+    throw error;
   }
 }
 
@@ -73,7 +63,6 @@ export class Images {
   readonly #dir: string;
   readonly #uploads: string;
   readonly #now: () => number;
-  #queue: Promise<unknown> = Promise.resolve();
 
   constructor(db: Database, dataDir: string, now: () => number) {
     this.#db = db;
@@ -86,39 +75,31 @@ export class Images {
   async add(req: Request, user: User): Promise<string | undefined> {
     fs.mkdirSync(this.#uploads, { recursive: true });
     const upload = path.join(this.#uploads, randomUUID());
+    const [full, small] = [`${upload}-full`, `${upload}-small`];
     try {
       if (!(await receive(req, upload))) return undefined;
-      // One at a time, several at once would not fit into the memory.
-      const work = this.#queue.then(async () => {
+      return await oneAtATime(async () => {
         if (req.socket.destroyed) return undefined;
-        return this.#save(await convert(upload), user);
+        await convert(upload, full, small);
+        return this.#save(full, small, user);
       });
-      this.#queue = work.catch(() => {});
-      return await work;
     } finally {
-      fs.rmSync(upload, { force: true });
+      for (const file of [upload, full, small]) fs.rmSync(file, { force: true });
     }
   }
 
-  #save({ full, small }: { full: Buffer; small: Buffer }, user: User): string {
+  #save(full: string, small: string, user: User): string {
     const id = randomUUID();
     const file = `${id}.webp`;
     // The files go first: the backup copies the database before the images and must
     // never find an entry without its file.
-    this.#write(smallName(file), small);
-    this.#write(file, full);
+    fs.renameSync(small, path.join(this.#dir, smallName(file)));
+    fs.renameSync(full, path.join(this.#dir, file));
     const now = new Date(this.#now()).toISOString();
     this.#db
       .prepare("INSERT INTO images (id, file, kind, owner_id, created_at, unused_since) VALUES (?, ?, 'photo', ?, ?, ?)")
       .run(id, file, user.id, now, now);
     return id;
-  }
-
-  /** Under its real name only once it is complete. */
-  #write(name: string, content: Buffer): void {
-    const partial = path.join(this.#uploads, name);
-    fs.writeFileSync(partial, content);
-    fs.renameSync(partial, path.join(this.#dir, name));
   }
 
   /** Left behind by a crash. Only before the server accepts uploads. */

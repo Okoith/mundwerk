@@ -90,6 +90,37 @@ expect "health" "$(health)" 200
 if docker compose logs app | grep -q -e "$start_password" -e Testchefin; then expect "log" "contains secrets" clean; fi
 echo "ok: neither name nor password in the log"
 
+step "Photos"
+start_password="$(docker compose exec -T app node server/src/admin-cli.ts <<< Testchefin | sed -n 's/^Startpasswort: //p')"
+# The cookie is only meant for HTTPS, so curl gets it by hand.
+call() {
+  curl -s --noproxy '*' -H "Origin: https://mundwerk.okoith.de" -H "X-Forwarded-For: 198.51.100.1" -H "Cookie: ${cookie:-}" "$@"
+}
+session() { call -D - -o /dev/null "$@" | sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' | tail -n 1; }
+app="http://127.0.0.1:$port"
+cookie="$(session "$app/api/login" --json "{\"name\":\"Testchefin\",\"password\":\"$start_password\"}")"
+cookie="$(session "$app/api/password" --json '{"password":"testchefin-kocht"}')"
+# As large as from an iPhone, and progressive, which takes the most memory.
+mkdir -m 777 photos
+docker run --rm -v "$work/photos:/photos" mundwerk:local node -e '
+  const noise = { type: "gaussian", mean: 128, sigma: 25 };
+  require("sharp")({ create: { width: 8064, height: 6048, channels: 3, background: "white", noise } })
+    .jpeg({ quality: 60, progressive: true }).toFile("/photos/large.jpg");'
+upload() { call "$app/api/images" -H "Content-Type: application/octet-stream" --data-binary @photos/large.jpg | sed -n 's/.*"id":"\([^"]*\)".*/\1/p'; }
+for number in $(seq 8); do upload > "photos/$number" & done
+for _ in $(seq 3); do login testchefin-kocht > /dev/null & done
+wait
+photo="$(cat photos/1)"
+expect "eight photos with 48 megapixels" "$(find photos -name '[1-8]' -size +0 | wc -l)" 8
+expect "survives them beside logins" "$(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}}' "$(docker compose ps -q app)")" "false 0"
+echo "ok: the server itself needed at most $(docker compose exec -T app sh -c 'cat /proc/[0-9]*/status' | sed -n 's/^VmHWM:[^0-9]*\([0-9]*\)[0-9]\{3\} kB/\1/p' | sort -n | tail -n 1) MB"
+media() { call -o "${2:-/dev/null}" -w '%{http_code}' "$app/media/$1"; }
+recipe="11111111-1111-4111-8111-111111111111"
+expect "recipe with a photo" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app/api/recipes/$recipe" --json "{\"baseVersion\":null,\"recipe\":{
+  \"title\":\"Mondsuppe\",\"origin\":\"\",\"minutes\":null,\"basePortions\":4,\"tags\":[],\"coverImageId\":\"$photo\",\"ingredients\":[],\"steps\":[]}}")" 200
+expect "photo for people with an account" "$(media "$photo.webp" photos/before.webp)" 200
+expect "photo without a login" "$(cookie='' media "$photo.webp")" 401
+
 step "Existing database"
 echo "CREATE TABLE pots (name TEXT NOT NULL);" > "migrations/$(number)-pots.sql"
 docker compose restart app && docker compose up -d --no-build --wait app
@@ -100,14 +131,14 @@ expect "both migrations applied once" "$(sql "SELECT substr(name, 5) FROM schema
 expect "data survived" "$(sql "SELECT name || ' ' || lid FROM pots")" "Suppentopf Glas"
 
 step "Backup while running"
-docker compose exec -T app sh -c 'echo picture > /data/images/a.webp'
 scripts/backup.sh
 first="$(ls backups)"
 expect "app still healthy" "$(health)" 200
 
 step "Backup after a crash, with the app stopped"
 sql "INSERT INTO pots VALUES ('Bratpfanne', 'Holz')" > /dev/null
-docker compose exec -T app sh -c 'echo later > /data/images/b.webp'
+later="$(upload)"
+expect "another photo" "$(media "$later.webp")" 200
 docker compose kill app
 sleep 1
 scripts/backup.sh
@@ -115,13 +146,19 @@ second="$(ls backups | tail -n 1)"
 expect "app is still stopped" "$(docker compose ps -q app)" ""
 
 step "Restore the first backup"
+rm -r data/images
 scripts/restore.sh "$first" --ja
 expect "health" "$(health)" 200
 expect "old data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf"
-expect "old images are back" "$(ls data/images)" "a.webp"
+expect "old photo is back" "$(media "$photo.webp" photos/after.webp)" 200
+expect "in both sizes" "$(media "$photo-klein.webp")" 200
+expect "it is the same" "$(cmp photos/before.webp photos/after.webp && echo same)" same
+expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes")" "$photo"
+expect "the later photo is gone" "$(media "$later.webp")" 404
 
 step "Restore the second backup"
 scripts/restore.sh "$second" --ja
+expect "later photo is back" "$(media "$later.webp")" 200
 expect "newer data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf,Bratpfanne"
 expect "writing works" "$(sql "INSERT INTO pots VALUES ('Wok', 'Glas')")" 1
 
