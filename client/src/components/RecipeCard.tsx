@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import type { RecipeSummary } from '../../../shared/recipe.ts';
-import plate from '../assets/teller.svg';
 import { useSession } from '../session.tsx';
+import { Cover } from './Photo.tsx';
 
 /** "Von Oma · 45 Minuten" */
 export function RecipeMeta({ recipe }: { recipe: RecipeSummary }) {
@@ -19,7 +19,7 @@ export function RecipeMeta({ recipe }: { recipe: RecipeSummary }) {
 export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
   return (
     <Link to={`/rezepte/${recipe.id}`} className="block rounded-karte bg-creme p-2 pb-4 shadow-karte">
-      <img src={plate} alt="" className="h-43 w-full rounded-knopf object-cover" />
+      <Cover small imageId={recipe.coverImageId} className="h-43 rounded-knopf" />
       <span className="block px-2.5 pt-3">
         <span className="block font-serif text-[21px] leading-tight wrap-anywhere hyphens-auto">{recipe.title}</span>
         <span className="mt-1.5 block text-braun-leise wrap-anywhere">

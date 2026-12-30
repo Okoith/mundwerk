@@ -1,5 +1,5 @@
 import { type RecipeContent, sameContent } from '../../../shared/recipe.ts';
-import { type Form, emptyForm, readForm } from './form.ts';
+import { type Form, emptyForm, photosOf, readForm } from './form.ts';
 
 /** Unsaved input. Kept on the phone until it is saved or discarded. */
 export interface Draft {
@@ -24,7 +24,8 @@ export interface DraftStore {
 /** Whether a draft has been saved already and nothing was typed since. */
 export function isFinished({ form, sent }: Draft, recipe: RecipeContent): boolean {
   try {
-    return sent.length > 0 && sameContent(readForm(form), recipe);
+    const uploaded = photosOf(form).every(({ imageId }) => imageId);
+    return sent.length > 0 && uploaded && sameContent(readForm(form), recipe);
   } catch {
     return false;
   }
@@ -39,7 +40,9 @@ export function draftStore(userId: string, recipe: string): DraftStore {
         const draft = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
         if (typeof draft?.id !== 'string' || !draft.form) return null;
         // An older version of the app may not have known all fields.
-        return { ...draft, form: { ...emptyForm(), ...draft.form }, sent: draft.sent ?? [] };
+        const form = { ...emptyForm(), ...draft.form };
+        const steps = form.steps.map((step) => ({ ...step, photo: step.photo ?? null }));
+        return { ...draft, form: { ...form, steps }, sent: draft.sent ?? [] };
       } catch {
         return null;
       }

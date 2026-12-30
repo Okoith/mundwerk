@@ -5,6 +5,7 @@ import {
   type Recipe,
   type RecipeContent,
   type RecipeSummary,
+  type Step,
   TRASH_DAYS,
   type TrashedRecipe,
   sameContent,
@@ -25,6 +26,7 @@ interface RecipeRow {
   author_name: string;
   updated_at: string;
   deleted_at: string | null;
+  cover_image_id: string | null;
 }
 
 const SELECT = 'SELECT recipes.*, users.name AS author_name FROM recipes JOIN users ON users.id = recipes.author_id';
@@ -34,6 +36,7 @@ const summarize = (row: RecipeRow): RecipeSummary => ({
   title: row.title,
   origin: row.origin,
   minutes: row.minutes,
+  coverImageId: row.cover_image_id,
   author: { id: row.author_id, name: row.author_name },
 });
 
@@ -103,19 +106,21 @@ export class Recipes {
         if (row.updated_at !== baseVersion) throw new ConflictError(current);
       }
 
+      this.#checkImages(id, content, user);
+
       // Two changes within a millisecond still need different versions.
       const time = Math.max(this.#now(), row ? Date.parse(row.updated_at) + 1 : 0);
       const now = new Date(time).toISOString();
-      const values = [content.title, content.origin, content.minutes, content.basePortions, now];
+      const values = [content.title, content.origin, content.minutes, content.basePortions, content.coverImageId, now];
       if (row) {
         this.#db
-          .prepare('UPDATE recipes SET title = ?, origin = ?, minutes = ?, base_portions = ?, updated_at = ? WHERE id = ?')
+          .prepare('UPDATE recipes SET title = ?, origin = ?, minutes = ?, base_portions = ?, cover_image_id = ?, updated_at = ? WHERE id = ?')
           .run(...values, id);
       } else {
         this.#db
           .prepare(
-            `INSERT INTO recipes (title, origin, minutes, base_portions, updated_at, id, author_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO recipes (title, origin, minutes, base_portions, cover_image_id, updated_at, id, author_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(...values, id, user.id, now);
       }
@@ -159,6 +164,41 @@ export class Recipes {
     })();
   }
 
+  /** Whether a client that knows nothing about photos would throw some away. */
+  hasImages(id: string): boolean {
+    return this.#usedImages(id).size > 0;
+  }
+
+  #usedImages(id: string): Set<string> {
+    return new Set(
+      this.#db
+        .prepare<[string, string], string>(
+          `SELECT cover_image_id FROM recipes WHERE id = ? AND cover_image_id IS NOT NULL
+           UNION SELECT image_id FROM steps WHERE recipe_id = ? AND image_id IS NOT NULL`,
+        )
+        .pluck()
+        .all(id, id),
+    );
+  }
+
+  /** New images must be the own ones and unused, otherwise a recipe could show someone else's. */
+  #checkImages(id: string, { coverImageId, steps }: RecipeContent, user: User): void {
+    const used = this.#usedImages(id);
+    const usable = this.#db
+      .prepare<[string, string]>(
+        `SELECT 1 FROM images WHERE id = ? AND owner_id = ?
+           AND NOT EXISTS (SELECT 1 FROM recipes WHERE cover_image_id = images.id)
+           AND NOT EXISTS (SELECT 1 FROM steps WHERE image_id = images.id)`,
+      )
+      .pluck();
+    const check = (imageId: string | null, label: string) => {
+      if (!imageId || used.has(imageId) || usable.get(imageId, user.id)) return;
+      throw new HttpError(400, `${label} gibt es nicht mehr. Entferne es und wähl es noch einmal aus.`, { code: 'image_gone' });
+    };
+    check(coverImageId, 'Das Titelbild');
+    steps.forEach(({ imageId }, index) => check(imageId, `Das Foto bei Schritt ${index + 1}`));
+  }
+
   #row(id: string): RecipeRow | undefined {
     return this.#db.prepare<[string], RecipeRow>(`${SELECT} WHERE recipes.id = ?`).get(id);
   }
@@ -182,7 +222,7 @@ export class Recipes {
         .all(row.id)
         .map(({ amount, unit, entered_unit, name }) => ({ ...fromBase({ amount, unit }, entered_unit), name })),
       steps: this.#db
-        .prepare<[string], { text: string }>('SELECT text FROM steps WHERE recipe_id = ? ORDER BY position')
+        .prepare<[string], Step>('SELECT text, image_id AS imageId FROM steps WHERE recipe_id = ? ORDER BY position')
         .all(row.id),
     };
   }
@@ -198,8 +238,8 @@ export class Recipes {
       const { amount, unit } = toBase(ingredient);
       addIngredient.run(randomUUID(), id, position, amount, unit, ingredient.unit, ingredient.name);
     });
-    const addStep = this.#db.prepare('INSERT INTO steps (id, recipe_id, position, text) VALUES (?, ?, ?, ?)');
-    steps.forEach(({ text }, position) => addStep.run(randomUUID(), id, position, text));
+    const addStep = this.#db.prepare('INSERT INTO steps (id, recipe_id, position, text, image_id) VALUES (?, ?, ?, ?, ?)');
+    steps.forEach(({ text, imageId }, position) => addStep.run(randomUUID(), id, position, text, imageId));
     for (const name of tags) {
       // An existing category keeps the spelling it was created with.
       this.#db
@@ -224,22 +264,4 @@ export class Recipes {
   #iso(offset: number): string {
     return new Date(this.#now() + offset).toISOString();
   }
-}
-
-/** Empties the trash now and then every hour, however long the server keeps running. */
-export function startTrashCleanup(db: Database, now: () => number = Date.now): () => void {
-  const recipes = new Recipes(db, now);
-  const run = () => {
-    try {
-      const count = recipes.purge();
-      if (count > 0) console.log(`Recipes removed for good: ${count}`);
-    } catch (error) {
-      // Tried again in an hour. No reason to take the app down.
-      console.error('Emptying the trash failed:', error);
-    }
-  };
-  run();
-  const timer = setInterval(run, 60 * 60 * 1000);
-  timer.unref();
-  return () => clearInterval(timer);
 }

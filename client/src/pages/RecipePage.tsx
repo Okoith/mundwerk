@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatAmount, scale } from '../../../shared/amounts.ts';
 import type { Recipe } from '../../../shared/recipe.ts';
-import plate from '../assets/teller.svg';
 import { BackIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
+import { Cover } from '../components/Photo.tsx';
 import { Page } from '../components/Page.tsx';
 import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
+import { photoUrl } from '../photos.ts';
 import { useLoad } from '../useLoad.ts';
 
 export function RecipePage() {
@@ -28,7 +29,7 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
     <>
       <title>{`${title} · Mundwerk`}</title>
       <div className="relative">
-        <img src={plate} alt="" className="h-[min(300px,50dvh)] w-full object-cover" />
+        <Cover imageId={recipe.coverImageId} alt={`Foto von ${title}`} className="h-[min(300px,50dvh)]" />
         <Link
           to="/"
           aria-label="Zurück zum Start"
@@ -79,12 +80,22 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
             <section>
               <h2 className="mt-7 mb-3.5 text-[22px]">So geht’s</h2>
               <ol className="flex flex-col gap-4.5">
-                {steps.map(({ text }, index) => (
-                  <li key={index} className="flex gap-3.5">
+                {steps.map(({ text, imageId }, index) => (
+                  <li key={index}>
+                    {imageId && (
+                      <img
+                        src={photoUrl(imageId)}
+                        alt={`Foto zu Schritt ${index + 1}`}
+                        loading="lazy"
+                        className="mb-3 h-47.5 w-full rounded-[20px] bg-linie object-cover"
+                      />
+                    )}
+                    <div className="flex gap-3.5">
                     <span className="grid size-9 flex-none place-items-center rounded-full bg-kuerbis font-serif text-lg text-espresso">
                       {index + 1}
                     </span>
                     <p className="min-w-0 flex-1 pt-1 text-[17px] whitespace-pre-line wrap-anywhere hyphens-auto">{text}</p>
+                    </div>
                   </li>
                 ))}
               </ol>

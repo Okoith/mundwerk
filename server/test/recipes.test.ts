@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { UNITS } from '../../shared/amounts.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
-import { startTrashCleanup } from '../src/recipes.ts';
+import { startCleanup } from '../src/cleanup.ts';
 import { DAY, startApi } from './api-helpers.ts';
 import { tempDir } from './helpers.ts';
 
@@ -20,7 +20,11 @@ const soup = (changes = {}) => ({
     { amount: 0.5, unit: 'kg', name: 'Mondkartoffeln' },
     { amount: null, unit: 'g', name: 'Sternenstaub' },
   ],
-  steps: [{ text: 'Alles kochen.' }, { text: 'Umrühren.' }],
+  coverImageId: null,
+  steps: [
+    { text: 'Alles kochen.', imageId: null },
+    { text: 'Umrühren.', imageId: null },
+  ],
   ...changes,
 });
 
@@ -138,10 +142,10 @@ test('deleted recipes are gone for everyone, only admins find them in the trash'
 });
 
 test('after 30 days a deleted recipe is removed for good while the server keeps running', async (t) => {
-  const { cook, admin, create, clock, db, count } = await kitchen(t);
+  const { cook, admin, create, clock, db, dataDir, count } = await kitchen(t);
   t.mock.timers.enable({ apis: ['setInterval'] });
   const log = t.mock.method(console, 'log', () => {});
-  t.after(startTrashCleanup(db, () => clock.time));
+  t.after(startCleanup({ db, dataDir, now: () => clock.time }));
   const recipe = await create(cook, { tags: ['Weltraum'] });
   const variant = await create(cook, { title: 'Variante', tags: [] });
   db.prepare('UPDATE recipes SET variant_of = ? WHERE id = ?').run(recipe.id, variant.id);
@@ -286,7 +290,7 @@ test('the largest allowed recipe fits, empty lines disappear', async (t) => {
     steps: [{ text: ' ' }, { text: ' Erst so.\r\nDann so. ' }],
   });
   assert.deepEqual(small.ingredients, [{ amount: null, unit: 'g', name: 'Salz fein' }]);
-  assert.deepEqual(small.steps, [{ text: 'Erst so.\nDann so.' }]);
+  assert.deepEqual(small.steps, [{ text: 'Erst so.\nDann so.', imageId: null }]);
 });
 
 test('a database with accounts from step 1.2 keeps them', (t) => {
@@ -301,7 +305,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();

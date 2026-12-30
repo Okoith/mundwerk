@@ -2,8 +2,10 @@ import path from 'node:path';
 import express, { type ErrorRequestHandler } from 'express';
 import { type ApiOptions, createApi } from './api.ts';
 import { HttpError } from './errors.ts';
+import { createMedia } from './images.ts';
 import { ConflictError } from './recipes.ts';
 import { securityHeaders } from './security.ts';
+import { Sessions } from './sessions.ts';
 
 interface AppOptions extends ApiOptions {
   clientDir: string;
@@ -33,6 +35,17 @@ export function createApp({ clientDir, ...apiOptions }: AppOptions) {
   });
 
   app.use('/api', createApi(apiOptions));
+
+  const sessions = new Sessions(apiOptions.db, apiOptions.now ?? Date.now);
+  app.use(
+    '/media',
+    createMedia(apiOptions.dataDir, (req, res, next) => {
+      const user = sessions.resume(req, res);
+      // Whoever still has the start password does not get to see anything yet.
+      if (user?.must_change_password !== 0) throw new HttpError(401, 'Melde dich bitte neu an.', { code: 'unauthenticated' });
+      next();
+    }),
+  );
 
   app.use(
     express.static(clientDir, {
