@@ -12,6 +12,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'hochkant', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+    { name: 'klein', use: { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true } },
     { name: 'quer', use: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true } },
   ],
   // Tests the built app as Express delivers it, including the real headers.

@@ -8,7 +8,12 @@ export function HomePage() {
     <>
       <title>Mundwerk</title>
       <header className="relative overflow-hidden rounded-b-[28px] bg-oliv pt-[max(20px,env(safe-area-inset-top))] pb-6.5 text-creme">
-        <img src={curry} alt="" className="absolute -top-10 -right-32 size-67.5 max-w-none" />
+        {/* Cut off at the right as in the design, but never further left than the heading ends. */}
+        <img
+          src={curry}
+          alt=""
+          className="absolute -top-10 left-[max(248px,calc(100%-142px))] size-67.5 max-w-none"
+        />
         <div className="relative mx-auto max-w-2xl px-seite">
           <div className="flex items-center gap-2 font-serif text-[21px]">
             <Logo />

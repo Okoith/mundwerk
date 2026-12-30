@@ -43,6 +43,18 @@ test('links are large enough for a finger, and the menu stays visible', async ({
   await expect(page.getByRole('navigation')).toBeInViewport({ ratio: 1 });
 });
 
+test('start page heading does not run into the picture', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const gap = await page.evaluate(() => {
+    // The heading box is wider than its text, so the text itself is measured.
+    const text = document.createRange();
+    text.selectNodeContents(document.querySelector('h1')!);
+    return document.querySelector('header img')!.getBoundingClientRect().left - text.getBoundingClientRect().right;
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
+});
+
 test('fonts from the design are really loaded', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(() => document.fonts.ready);
