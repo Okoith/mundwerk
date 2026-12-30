@@ -61,3 +61,9 @@
   padding-left: max(20px, env(safe-area-inset-left));
   padding-right: max(20px, env(safe-area-inset-right));
 }
+
+/* Takes the edge away again, for rows that scroll sideways. */
+@utility bleed-seite {
+  margin-left: calc(-1 * max(20px, env(safe-area-inset-left)));
+  margin-right: calc(-1 * max(20px, env(safe-area-inset-right)));
+}

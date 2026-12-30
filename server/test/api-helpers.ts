@@ -33,10 +33,11 @@ interface AccountOptions {
 }
 
 export async function startApi(t: TestContext) {
-  const { db } = openDatabase(tempDir(t), config.migrationsDir);
+  const dataDir = tempDir(t);
+  const { db } = openDatabase(dataDir, config.migrationsDir);
   const clientDir = writeFiles(tempDir(t), { 'index.html': '' });
   const clock = { time: Date.UTC(2026, 0, 1) };
-  const server = createApp({ db, clientDir, origin: ORIGIN, now: () => clock.time }).listen(0, '127.0.0.1');
+  const server = createApp({ db, dataDir, clientDir, origin: ORIGIN, now: () => clock.time }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.closeAllConnections();
@@ -88,5 +89,5 @@ export async function startApi(t: TestContext) {
     return { ...device, id: user.id, device };
   }
 
-  return { db, clock, users, phone, addUser, login, member };
+  return { url: base.replace(/\/api$/, ''), dataDir, db, clock, users, phone, addUser, login, member };
 }

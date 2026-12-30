@@ -1,8 +1,7 @@
 import { UNITS, type Unit } from '../../../shared/amounts.ts';
-import { LIMITS } from '../../../shared/recipe.ts';
 import { CrossIcon } from '../components/icons.tsx';
 import type { IngredientRow } from './form.ts';
-import { GrowingText } from './GrowingText.tsx';
+import { IngredientName } from './IngredientName.tsx';
 
 interface IngredientRowsProps {
   rows: IngredientRow[];
@@ -21,7 +20,7 @@ export function IngredientRows({ rows, onChange, onRemove }: IngredientRowsProps
           key={key}
           data-field={`ingredient-${index}`}
           // On very narrow phones the name gets a line of its own.
-          className="flex items-center gap-1.5 border-b border-linie last:border-b-0 max-[359px]:flex-wrap max-[359px]:pb-2"
+          className="relative flex items-center gap-1.5 border-b border-linie last:border-b-0 max-[359px]:flex-wrap max-[359px]:pb-2"
         >
           <input
             aria-label={`Menge der Zutat ${index + 1}`}
@@ -43,16 +42,11 @@ export function IngredientRows({ rows, onChange, onRemove }: IngredientRowsProps
               <option key={option}>{option}</option>
             ))}
           </select>
-          <GrowingText
+          <IngredientName
             className="my-1.5 flex-1 max-[359px]:mb-0 max-[359px]:basis-[calc(100%-50px)]"
-            aria-label={`Zutat ${index + 1}`}
-            autoComplete="off"
-            enterKeyHint="next"
-            maxLength={LIMITS.ingredientName}
-            placeholder="Zutat"
+            label={`Zutat ${index + 1}`}
             value={name}
-            onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
-            onChange={(event) => set(index, { name: event.target.value.replace(/\n/g, ' ') })}
+            onChange={(next) => set(index, { name: next })}
           />
           <button
             type="button"

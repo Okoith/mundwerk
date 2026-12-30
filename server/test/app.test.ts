@@ -7,13 +7,14 @@ import { openDatabase } from '../src/db.ts';
 import { tempDir, writeFiles } from './helpers.ts';
 
 async function start(t: TestContext) {
-  const { db } = openDatabase(tempDir(t), config.migrationsDir);
+  const dataDir = tempDir(t);
+  const { db } = openDatabase(dataDir, config.migrationsDir);
   const clientDir = writeFiles(tempDir(t), {
     'index.html': '<title>Mundwerk</title>',
     'sw.js': '// service worker',
     'assets/app-abc123.js': '// app',
   });
-  const server = createApp({ db, clientDir, origin: 'https://mundwerk.test' }).listen(0, '127.0.0.1');
+  const server = createApp({ db, dataDir, clientDir, origin: 'https://mundwerk.test' }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.closeAllConnections();

@@ -1,6 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
-import { InputError, parseRecipe, textKey } from '../../shared/recipe.ts';
+import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import {
   MAX_PASSWORD_LENGTH,
@@ -10,6 +10,7 @@ import {
   hashPassword,
   verifyPassword,
 } from './passwords.ts';
+import { Images } from './images.ts';
 import { Recipes } from './recipes.ts';
 import { Sessions } from './sessions.ts';
 import { LoginThrottle } from './throttle.ts';
@@ -17,6 +18,7 @@ import { type User, Users, cleanName } from './users.ts';
 
 export interface ApiOptions {
   db: Database;
+  dataDir: string;
   origin: string;
   now?: () => number;
 }
@@ -49,10 +51,11 @@ function readNewPassword(input: unknown): string {
 }
 
 /** All routes below /api except health. */
-export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
+export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): Router {
   const users = new Users(db);
   const sessions = new Sessions(db, now);
   const recipes = new Recipes(db, now);
+  const images = new Images(db, dataDir, now);
   const throttle = new LoginThrottle(now);
   const api = Router();
 
@@ -157,6 +160,28 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
 
   api.use('/recipes', createRecipeApi(recipes));
 
+  api.post('/images', async (req, res) => {
+    const id = await images.add(req, currentUser(res));
+    if (id) res.status(201).json({ id });
+  });
+
+  api.get('/search', (req, res) => {
+    // Twice the same parameter would arrive as a list.
+    const { q } = req.query;
+    res.json(typeof q === 'string' ? recipes.search(q) : []);
+  });
+
+  api.get('/favorites', (_req, res) => {
+    res.json(recipes.favorites(currentUser(res)));
+  });
+
+  for (const method of ['put', 'delete'] as const) {
+    api[method]('/favorites/:id', (req, res) => {
+      recipes.setFavorite(req.params.id!, currentUser(res), method === 'put');
+      res.status(204).end();
+    });
+  }
+
   api.get('/tags', (_req, res) => {
     res.json(recipes.tags());
   });
@@ -168,8 +193,6 @@ export function createApi({ db, origin, now = Date.now }: ApiOptions): Router {
   });
   return api;
 }
-
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 function createRecipeApi(recipes: Recipes): Router {
   const router = Router();
@@ -186,8 +209,12 @@ function createRecipeApi(recipes: Recipes): Router {
   router.put('/:id', (req, res) => {
     const { id } = req.params;
     const { baseVersion = null, recipe } = req.body as { baseVersion?: unknown; recipe?: unknown };
-    if (!UUID.test(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
+    if (!isId(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
       throw new HttpError(400, 'Das Rezept kam unvollständig an. Versuch es noch einmal.');
+    }
+    // An app from before 1.5.0 would silently remove every photo.
+    if (recipes.hasImages(id) && !Object.hasOwn(Object(recipe), 'coverImageId')) {
+      throw new HttpError(400, 'Dieses Rezept hat Fotos. Lade dafür zuerst unter „Mein Konto“ die neue Version. Deine Eingaben bleiben da.');
     }
     try {
       res.json(recipes.save(id, baseVersion, parseRecipe(recipe), currentUser(res)));

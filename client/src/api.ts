@@ -69,7 +69,53 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     throw new OfflineError();
   }
   if (response.ok) return data as T;
+  throw refusal(path, response.status, data);
+}
+
+function refusal(path: string, status: number, data: unknown): ApiError {
   const { error, code, current } = data as { error?: string; code?: string; current?: unknown };
   if (path !== '/session' && code && SESSION_CODES.includes(code)) onSessionProblem();
-  throw new ApiError(response.status, error ?? 'Das hat nicht geklappt. Versuch es noch einmal.', code, current);
+  return new ApiError(status, error ?? 'Das hat nicht geklappt. Versuch es noch einmal.', code, current);
+}
+
+/** Without any progress for this long the connection counts as lost. */
+const STALLED = 45_000;
+/** Several people may be waiting for the server to work on their photos. */
+const PROCESSING = 120_000;
+
+/** Sends a file. Unlike "fetch", this way of asking can say how far it got. */
+export function upload<T>(path: string, file: Blob, onProgress: (share: number) => void, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const call = new XMLHttpRequest();
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (time: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => call.abort(), time);
+    };
+    const cancel = () => call.abort();
+    call.upload.onprogress = ({ loaded, total }) => {
+      wait(loaded < total ? STALLED : PROCESSING);
+      onProgress(total ? loaded / total : 0);
+    };
+    call.onloadend = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      let data: unknown;
+      try {
+        data = JSON.parse(call.responseText);
+      } catch {
+        // Cancelled, no network, or only nginx answered.
+        reject(new OfflineError());
+        return;
+      }
+      if (call.status >= 200 && call.status < 300) resolve(data as T);
+      else reject(refusal(path, call.status, data));
+    };
+    if (signal.aborted) return reject(new OfflineError());
+    signal.addEventListener('abort', cancel);
+    call.open('POST', `/api${path}`);
+    call.setRequestHeader('Content-Type', 'application/octet-stream');
+    wait(STALLED);
+    call.send(file);
+  });
 }

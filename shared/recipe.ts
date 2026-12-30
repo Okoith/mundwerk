@@ -15,6 +15,8 @@ export const LIMITS = {
 } as const;
 
 export const TRASH_DAYS = 30;
+export const UNUSED_IMAGE_DAYS = 30;
+export const MAX_PHOTO_SIZE = 15 * 1024 * 1024;
 
 export interface Ingredient extends Amount {
   name: string;
@@ -22,6 +24,7 @@ export interface Ingredient extends Amount {
 
 export interface Step {
   text: string;
+  imageId: string | null;
 }
 
 /** Everything a person can edit. */
@@ -31,6 +34,7 @@ export interface RecipeContent {
   minutes: number | null;
   basePortions: number;
   tags: string[];
+  coverImageId: string | null;
   ingredients: Ingredient[];
   steps: Step[];
 }
@@ -40,12 +44,15 @@ export interface RecipeSummary {
   title: string;
   origin: string;
   minutes: number | null;
+  coverImageId: string | null;
+  tags: string[];
   author: { id: string; name: string };
 }
 
 export interface Recipe extends RecipeSummary, RecipeContent {
   updatedAt: string;
   canEdit: boolean;
+  isFavorite: boolean;
 }
 
 export interface TrashedRecipe extends RecipeSummary {
@@ -89,6 +96,15 @@ function readWholeNumber(value: unknown, field: string, label: string, max: numb
   return value as number;
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
+
+function readImage(value: unknown, field: string): string | null {
+  if (value == null) return null;
+  if (!isId(value)) throw new InputError(field, 'Mit einem Foto stimmt etwas nicht. Entferne es und wähl es noch einmal aus.');
+  return value;
+}
+
 /** Cleans up and checks a recipe. Empty lines are dropped, everything else must fit. */
 export function parseRecipe(input: unknown): RecipeContent {
   const data = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
@@ -118,7 +134,8 @@ export function parseRecipe(input: unknown): RecipeContent {
 
   const steps = readList(data.steps, 'steps', 'Schritte', LIMITS.steps).flatMap((entry, index) => {
     const text = readText(entry.text, `step-${index}`, `Schritt ${index + 1}`, LIMITS.stepText, true);
-    return text ? [{ text }] : [];
+    const imageId = readImage(entry.imageId, `step-${index}`);
+    return text || imageId ? [{ text, imageId }] : [];
   });
 
   if (!Array.isArray(data.tags)) throw new InputError('tags', 'Die Kategorien fehlen.');
@@ -135,6 +152,7 @@ export function parseRecipe(input: unknown): RecipeContent {
     minutes: data.minutes == null ? null : readWholeNumber(data.minutes, 'minutes', 'Die Dauer', LIMITS.minutes),
     basePortions: readWholeNumber(data.basePortions, 'portions', 'Die Portionenzahl', LIMITS.portions),
     tags: [...tags.values()],
+    coverImageId: readImage(data.coverImageId, 'cover'),
     ingredients,
     steps,
   };
@@ -150,7 +168,9 @@ export function sameContent(a: RecipeContent, b: RecipeContent): boolean {
       recipe.basePortions,
       recipe.tags.map(textKey).sort(),
       recipe.ingredients.map(({ amount, unit, name }) => [amount, unit, name]),
-      recipe.steps.map(({ text }) => text),
+      // Noted on the phone by a version that had no photos yet.
+      recipe.coverImageId ?? null,
+      recipe.steps.map(({ text, imageId }) => [text, imageId ?? null]),
     ]);
   return comparable(a) === comparable(b);
 }

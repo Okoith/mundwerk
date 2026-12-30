@@ -5,14 +5,19 @@ import { CrossIcon, DownIcon, GripIcon, UpIcon } from '../components/icons.tsx';
 import { startDragSort } from './dragSort.ts';
 import type { StepRow } from './form.ts';
 import { GrowingText } from './GrowingText.tsx';
+import { PhotoView, PickButtons } from './PhotoField.tsx';
+import type { Uploads } from './usePhotoUploads.ts';
 
 interface StepRowsProps {
   rows: StepRow[];
   onChange(rows: StepRow[]): void;
   onRemove(index: number): void;
+  uploads: Uploads;
+  onPickPhoto(key: string, file: File): void;
+  onRemovePhoto(key: string): void;
 }
 
-export function StepRows({ rows, onChange, onRemove }: StepRowsProps) {
+export function StepRows({ rows, onChange, onRemove, uploads, onPickPhoto, onRemovePhoto }: StepRowsProps) {
   const list = useRef<HTMLOListElement>(null);
   const [moved, setMoved] = useState('');
 
@@ -40,7 +45,7 @@ export function StepRows({ rows, onChange, onRemove }: StepRowsProps) {
         {moved}
       </p>
       <ol ref={list} className="relative flex flex-col gap-4.5 empty:hidden">
-        {rows.map(({ key, text }, index) => {
+        {rows.map(({ key, text, photo }, index) => {
           const label = `Schritt ${index + 1}`;
           return (
             <li
@@ -88,6 +93,17 @@ export function StepRows({ rows, onChange, onRemove }: StepRowsProps) {
                   <CrossIcon size={16} />
                 </button>
               </div>
+              {photo && (
+                <div className="mt-1.5 mb-1">
+                  <PhotoView
+                    label={`Foto zu ${label}`}
+                    photo={photo}
+                    uploads={uploads}
+                    onPick={(file) => onPickPhoto(key, file)}
+                    onRemove={() => onRemovePhoto(key)}
+                  />
+                </div>
+              )}
               <GrowingText
                 aria-label={label}
                 maxLength={LIMITS.stepText}
@@ -95,6 +111,11 @@ export function StepRows({ rows, onChange, onRemove }: StepRowsProps) {
                 value={text}
                 onChange={(event) => onChange(rows.map((row) => (row.key === key ? { ...row, text: event.target.value } : row)))}
               />
+              {!photo && (
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  <PickButtons label={`Foto zu ${label} hinzufügen`} text="Foto hinzufügen" onPick={(file) => onPickPhoto(key, file)} />
+                </div>
+              )}
             </li>
           );
         })}

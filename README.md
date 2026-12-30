@@ -2,8 +2,8 @@
 
 Rezepte-App für die Familie: Du erzählst dein Rezept, Mundwerk schreibt es auf.
 
-**Stand:** Stufe 1.3, Rezepte. Rezepte aufschreiben, ansehen, umrechnen, ändern und löschen geht. Bilder,
-Suche und Einsprechen fehlen noch.
+**Stand:** Stufe 1.5, Finden. Rezepte mit Fotos aufschreiben, ansehen, umrechnen, suchen und merken geht.
+Einsprechen, Einkaufsliste und Kochmodus fehlen noch.
 
 - [SPEC.md](SPEC.md): Funktionen, Datenmodell, Baustufen
 - [CLAUDE.md](CLAUDE.md): Regeln für die Arbeit am Code

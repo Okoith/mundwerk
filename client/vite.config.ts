@@ -53,6 +53,6 @@ export default defineConfig({
   server: {
     // The dev server would otherwise refuse files outside of client/.
     fs: { allow: ['..'] },
-    proxy: { '/api': 'http://127.0.0.1:3001' },
+    proxy: { '/api': 'http://127.0.0.1:3001', '/media': 'http://127.0.0.1:3001' },
   },
 });

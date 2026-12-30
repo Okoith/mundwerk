@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
 import { type InputError, LIMITS, type Recipe, type RecipeContent, sameContent } from '../../../shared/recipe.ts';
@@ -9,10 +9,23 @@ import { PortionStepper, portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useAction } from '../useAction.ts';
 import type { Draft, DraftStore } from './draft.ts';
-import { type Form, type IngredientRow, type StepRow, newIngredient, newKey, newStep, readForm, sameForm } from './form.ts';
+import {
+  type Form,
+  type IngredientRow,
+  type Photo,
+  type StepRow,
+  newIngredient,
+  newKey,
+  newStep,
+  photosOf,
+  readForm,
+  sameForm,
+} from './form.ts';
 import { IngredientRows } from './IngredientRows.tsx';
+import { CoverField } from './PhotoField.tsx';
 import { StepRows } from './StepRows.tsx';
 import { TagPicker } from './TagPicker.tsx';
+import { usePhotoUploads } from './usePhotoUploads.ts';
 
 interface EditorProps {
   title: string;
@@ -34,7 +47,11 @@ type Question =
 
 type Removed =
   | { list: 'ingredients'; label: string; index: number; row: IngredientRow }
-  | { list: 'steps'; label: string; index: number; row: StepRow };
+  | { list: 'steps'; label: string; index: number; row: StepRow }
+  | { list: 'photos'; label: string; place: string; photo: Photo };
+
+/** Where the cover belongs. The photo of a step belongs to the key of that step. */
+const COVER = 'cover';
 
 /**
  * The one editor for every way to a recipe. It knows nothing about where the content
@@ -47,6 +64,9 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   const [form, setForm] = useState(draft.current.form);
   const [notice, setNotice] = useState(restored ? 'Deine Eingaben vom letzten Mal sind noch da.' : '');
   const [stored, setStored] = useState(true);
+  const [photosStored, setPhotosStored] = useState(true);
+  /** "Speichern" was tapped while photos were still on their way. */
+  const [waiting, setWaiting] = useState(false);
   const [question, setQuestion] = useState<Question>();
   const [wrongField, setWrongField] = useState('');
   const [removed, setRemoved] = useState<Removed>();
@@ -72,7 +92,56 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
     if (!isDirty() && draft.current.sent.length === 0) store.clear();
   }
 
+  const uploads = usePhotoUploads(photosOf(form), (key, imageId) => {
+    const place = (photo: Photo | null) => (photo?.key === key ? { key, imageId } : photo);
+    const { cover, steps } = draft.current.form;
+    // Not "change": that would remove a message which has nothing to do with it.
+    const next = { ...draft.current.form, cover: place(cover), steps: steps.map((row) => ({ ...row, photo: place(row.photo) })) };
+    setForm(next);
+    keep({ form: next });
+  });
+
+  function setPhoto(place: string, photo: Photo | null) {
+    if (place === COVER) change({ cover: photo });
+    else change({ steps: draft.current.form.steps.map((row) => (row.key === place ? { ...row, photo } : row)) });
+  }
+
+  async function pickPhoto(place: string, file: File) {
+    const { photo, kept } = uploads.add(file);
+    setRemoved(undefined);
+    // Without waiting for the phone, otherwise a quick "Speichern" would miss the photo.
+    setPhoto(place, photo);
+    if (!(await kept)) setPhotosStored(false);
+  }
+
+  function removePhoto(place: string) {
+    const { cover, steps } = draft.current.form;
+    const index = steps.findIndex(({ key }) => key === place);
+    const photo = place === COVER ? cover : steps[index]?.photo;
+    if (!photo) return;
+    setPhoto(place, null);
+    setRemoved({ list: 'photos', label: place === COVER ? 'Titelbild' : `Foto zu Schritt ${index + 1}`, place, photo });
+  }
+
+  // Goes on by itself once the last photo has arrived.
+  useEffect(() => {
+    if (!waiting || question) return;
+    const missing = photosOf(form).filter(({ imageId }) => !imageId);
+    if (missing.length === 0) save();
+    else if (missing.some(({ key }) => uploads.states.get(key)?.error)) stopForPhoto();
+  }, [waiting, question, form, uploads.states]);
+
+  function stopForPhoto() {
+    setWaiting(false);
+    setError('Ein Foto ist noch nicht hochgeladen. Versuch es dort noch einmal oder entferne es.');
+    const { cover, steps } = draft.current.form;
+    const failed = (photo: Photo | null) => Boolean(photo && uploads.states.get(photo.key)?.error);
+    const field = failed(cover) ? COVER : `step-${steps.findIndex(({ photo }) => failed(photo))}`;
+    content.current?.querySelector(`[data-field="${field}"]`)?.scrollIntoView({ block: 'center' });
+  }
+
   function leave(to: string, message?: string) {
+    uploads.forget();
     store.clear();
     void navigate(to, { replace: true });
     if (message) toast(message);
@@ -88,6 +157,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   function save() {
     setQuestion(undefined);
     setWrongField('');
+    setWaiting(false);
     let recipe: RecipeContent;
     try {
       recipe = readForm(draft.current.form);
@@ -96,6 +166,13 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
       setError(message);
       setWrongField(field);
       focusField(field);
+      return;
+    }
+    const missing = photosOf(draft.current.form).filter(({ imageId }) => !imageId);
+    if (missing.some(({ key }) => uploads.states.get(key)?.error)) return stopForPhoto();
+    if (missing.length > 0) {
+      setError('');
+      setWaiting(true);
       return;
     }
     void run(async () => {
@@ -153,7 +230,8 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
 
   function undoRemoval() {
     if (!removed) return;
-    if (removed.list === 'steps') change({ steps: draft.current.form.steps.toSpliced(removed.index, 0, removed.row) });
+    if (removed.list === 'photos') setPhoto(removed.place, removed.photo);
+    else if (removed.list === 'steps') change({ steps: draft.current.form.steps.toSpliced(removed.index, 0, removed.row) });
     else change({ ingredients: draft.current.form.ingredients.toSpliced(removed.index, 0, removed.row) });
     setRemoved(undefined);
   }
@@ -171,13 +249,22 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               {notice}
             </p>
           )}
-          {!stored && (
+          {!(stored && photosStored) && (
             <p role="alert" className="mb-4.5 rounded-knopf bg-kuerbis-hell px-4 py-3 font-bold text-espresso">
-              Dein Handy merkt sich gerade nichts. Speichere, bevor du die App schließt.
+              Dein Handy merkt sich gerade {stored ? 'keine Fotos' : 'nichts'}. Speichere, bevor du die App schließt.
             </p>
           )}
 
           <div className="flex flex-col gap-4">
+            <div data-field={COVER}>
+              <CoverField
+                label="Titelbild"
+                photo={form.cover}
+                uploads={uploads}
+                onPick={(file) => void pickPhoto(COVER, file)}
+                onRemove={() => removePhoto(COVER)}
+              />
+            </div>
             <TextField
               label="Name"
               data-field="title"
@@ -242,11 +329,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
           <p className="mb-3.5 text-[15px] text-braun-leise">Am Punktegriff ziehen oder mit den Pfeilen verschieben.</p>
           <StepRows
             rows={form.steps}
+            uploads={uploads}
+            onPickPhoto={(key, file) => void pickPhoto(key, file)}
+            onRemovePhoto={removePhoto}
             onChange={(steps) => change({ steps })}
             onRemove={(index) => {
               const row = form.steps[index]!;
               change({ steps: form.steps.toSpliced(index, 1) });
-              setRemoved(row.text ? { list: 'steps', label: `Schritt ${index + 1}`, index, row } : undefined);
+              setRemoved(row.text || row.photo ? { list: 'steps', label: `Schritt ${index + 1}`, index, row } : undefined);
             }}
           />
           {form.steps.length < LIMITS.steps && <AddButton onClick={() => add('steps')}>+ Schritt</AddButton>}
@@ -313,12 +403,16 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                 look="secondary"
                 className="w-auto! flex-none font-extrabold!"
                 disabled={busy}
-                onClick={() => (isDirty() ? setQuestion({ kind: 'discard' }) : leave(exit))}
+                onClick={() => {
+                  setWaiting(false);
+                  if (isDirty()) setQuestion({ kind: 'discard' });
+                  else leave(exit);
+                }}
               >
                 Abbrechen
               </Button>
-              <Button className="min-w-0 flex-1 text-[17px]" disabled={busy} onClick={save}>
-                {busy ? 'Einen Moment …' : 'Speichern'}
+              <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
+                {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
               </Button>
             </div>
           </div>

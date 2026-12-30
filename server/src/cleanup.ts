@@ -1,0 +1,31 @@
+import type { Database } from 'better-sqlite3';
+import { Images } from './images.ts';
+import { Recipes } from './recipes.ts';
+
+interface CleanupOptions {
+  db: Database;
+  dataDir: string;
+  now?: () => number;
+}
+
+/** Empties the trash now and then every hour, however long the server keeps running. */
+export function startCleanup({ db, dataDir, now = Date.now }: CleanupOptions): () => void {
+  const recipes = new Recipes(db, now);
+  const images = new Images(db, dataDir, now);
+  const run = () => {
+    try {
+      const count = recipes.purge();
+      if (count > 0) console.log(`Recipes removed for good: ${count}`);
+      const unused = images.cleanUp();
+      if (unused > 0) console.log(`Unused images removed: ${unused}`);
+    } catch (error) {
+      // Tried again in an hour. No reason to take the app down.
+      console.error('Cleaning up failed:', error);
+    }
+  };
+  images.clearUploads();
+  run();
+  const timer = setInterval(run, 60 * 60 * 1000);
+  timer.unref();
+  return () => clearInterval(timer);
+}

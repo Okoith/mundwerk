@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { HttpError } from './errors.ts';
+import { oneAtATime } from './heavy.ts';
 
 export const MIN_PASSWORD_LENGTH = 10;
 // Long enough for any password manager.
@@ -19,19 +20,16 @@ const KEY_LENGTH = 32;
 const MAX_WAITING = 10;
 
 let waiting = 0;
-let queue: Promise<unknown> = Promise.resolve();
 
-/** Runs one calculation at a time, a burst of logins would exceed the memory limit. */
+/** A burst of logins must not keep everybody waiting for minutes. */
 function enqueue<T>(work: () => Promise<T>): Promise<T> {
   if (waiting >= MAX_WAITING) {
     throw new HttpError(503, 'Gerade ist viel los. Versuch es gleich noch einmal.', { retryAfter: 10 });
   }
   waiting += 1;
-  const result = queue.then(work).finally(() => {
+  return oneAtATime(work).finally(() => {
     waiting -= 1;
   });
-  queue = result.catch(() => {});
-  return result;
 }
 
 function derive(password: string, salt: Buffer, { ln, r, p }: ScryptParameters): Promise<Buffer> {

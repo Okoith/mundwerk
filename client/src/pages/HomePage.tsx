@@ -1,18 +1,18 @@
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
-import { ButtonLink } from '../components/Button.tsx';
+import { Button, ButtonLink } from '../components/Button.tsx';
 import { UpdateNotice } from '../components/Update.tsx';
-import { RecipeCard } from '../components/RecipeCard.tsx';
+import { RecipeList } from '../components/RecipeList.tsx';
 import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { useSession } from '../session.tsx';
 import { useLoad } from '../useLoad.ts';
 
 export function HomePage() {
   const { name } = useSession();
-  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes');
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true });
   return (
     <>
       <title>Mundwerk</title>
@@ -48,19 +48,12 @@ export function HomePage() {
         </div>
       </header>
 
-      <section className="mx-auto max-w-2xl px-seite pt-6 pb-7">
+      <section className="mx-auto max-w-2xl px-seite pt-5 pb-7">
         <UpdateNotice />
-        <h2 className="mb-3 text-[23px] leading-tight">Zuletzt dazugekommen</h2>
         {!recipes ? (
           <LoadState error={error} onRetry={load} />
         ) : recipes.length > 0 ? (
-          <ul className="grid gap-4 sm:grid-cols-2">
-            {recipes.map((recipe) => (
-              <li key={recipe.id} className="min-w-0">
-                <RecipeCard recipe={recipe} />
-              </li>
-            ))}
-          </ul>
+          <FilteredRecipes recipes={recipes} />
         ) : (
           <EmptyState title="Noch ist der Teller leer" action={<ButtonLink to="/neu">Erstes Rezept aufschreiben</ButtonLink>}>
             Hier stehen bald eure Rezepte, die neuesten zuerst.
@@ -68,5 +61,61 @@ export function HomePage() {
         )}
       </section>
     </>
+  );
+}
+
+/** The categories are part of the address, so that they are still chosen when coming back. */
+function FilteredRecipes({ recipes }: { recipes: RecipeSummary[] }) {
+  const [parameters, setParameters] = useSearchParams();
+  // The most used ones first, they should not need scrolling.
+  const counts = new Map<string, number>();
+  for (const { tags } of recipes) for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  const all = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b, 'de'));
+  // The last recipe of a category may have disappeared meanwhile.
+  const chosen = parameters.getAll('kategorie').filter((tag) => counts.has(tag));
+  const matching = recipes.filter(({ tags }) => chosen.every((tag) => tags.includes(tag)));
+  const choose = (tags: string[]) => setParameters({ kategorie: tags }, { replace: true });
+
+  return (
+    <>
+      {all.length > 0 && (
+        <div
+          role="group"
+          aria-label="Kategorien"
+          className="bleed-seite mb-4 flex gap-2 overflow-x-auto px-seite py-1 [scrollbar-width:none] sm:flex-wrap"
+        >
+          <Chip label="Alle" pressed={chosen.length === 0} onClick={() => choose([])} />
+          {all.map((tag) => {
+            const pressed = chosen.includes(tag);
+            const next = pressed ? chosen.filter((other) => other !== tag) : [...chosen, tag];
+            return <Chip key={tag} label={tag} pressed={pressed} onClick={() => choose(next)} />;
+          })}
+        </div>
+      )}
+      <h2 className="mb-3 text-[23px] leading-tight">{chosen.length > 0 ? 'Das passt dazu' : 'Zuletzt dazugekommen'}</h2>
+      {matching.length > 0 ? (
+        <RecipeList recipes={matching} />
+      ) : (
+        <EmptyState
+          title="Alles auf einmal gibt es noch nicht"
+          action={<Button onClick={() => choose([])}>Alle Rezepte zeigen</Button>}
+        >
+          Kein Rezept passt zu {chosen.join(' und ')}.
+        </EmptyState>
+      )}
+    </>
+  );
+}
+
+function Chip({ label, pressed, onClick }: { label: string; pressed: boolean; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className="min-h-11 flex-none cursor-pointer rounded-full bg-creme px-4.5 font-bold whitespace-nowrap shadow-karte aria-pressed:bg-oliv aria-pressed:text-creme"
+    >
+      {label}
+    </button>
   );
 }
