@@ -18,8 +18,8 @@ ohne Rückfrage übernommen.
    Mensch prüft und speichert.
 2. **Die KI erfindet nichts.** Fehlende Mengen bleiben leer, Vermutungen werden als
    Rückfrage gezeigt.
-3. **Nur die Einheiten aus der Spec.** Keine Löffel, keine Tassen, nichts
-   Angloamerikanisches.
+3. **Nur die Einheiten aus der Spec.** Von den Löffeln nur Esslöffel und
+   Kochlöffel, keine Tassen, nichts Angloamerikanisches.
 4. **Der Server prüft alle Rechte.** Zu jeder ändernden Route gehört ein Test, der
    mit einem fremden Konto scheitert.
 5. **Keine Geheimnisse im Client.** KI-Aufrufe laufen nur über den Server.
@@ -37,6 +37,9 @@ ohne Rückfrage übernommen.
 - Zu Beginn sagen, welcher Teilschritt dran ist und was am Ende gehen soll.
 - Bei Unklarheiten und bei **[Annahme]** fragen, nicht raten.
 - Kleine Commits, eigener Branch, Pull Request. Kein direkter Push auf `main`.
+- Jeder Pull Request mit App-Änderung erhöht die Version in `package.json` und
+  `package-lock.json` (`npm version --no-git-tag-version 1.3.2`). Vorne steht die
+  Baustufe, hinten wird gezählt: 1.3.1, 1.3.2, mit Stufe 1.4 dann 1.4.0.
 - Am Ende auflisten: was läuft, was fehlt, was Okoith am Handy testen soll.
 - Neue Abhängigkeiten begründen. Drag-and-drop, Icons und Datumsformat gehen ohne.
 - Angaben zu fremden APIs in der offiziellen Dokumentation nachschlagen.
