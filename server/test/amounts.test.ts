@@ -53,9 +53,19 @@ test('other units keep fractions and get a plural', () => {
   assert.equal(show(2, 'Dose', 4, 2), '1 Dose');
   assert.equal(show(3, 'Stück', 4, 20), '15');
   assert.equal(show(1, 'Bund', 1, 20), '20 Bund');
-  assert.equal(show(1, 'Esslöffel', 4, 6), '1,5 Esslöffel');
-  assert.equal(show(1, 'Kochlöffel', 2, 4), '2 Kochlöffel');
   assert.equal(show(1, 'Prise', 3, 1), '0,33 Prise');
+});
+
+test('spoons are rounded to quarters and stay the same spoon', () => {
+  assert.equal(show(1, 'EL', 4, 6), '1,5 EL');
+  assert.equal(show(1, 'EL', 4, 5), '1,25 EL');
+  assert.equal(show(1, 'TL', 3, 1), '0,25 TL');
+  assert.equal(show(2, 'EL', 3, 4), '2,75 EL');
+  assert.equal(show(1, 'TL', 20, 1), '0,25 TL', 'never less than a quarter');
+  assert.equal(show(1, 'TL', 1, 20), '20 TL', 'does not become EL');
+  assert.equal(show(0.3, 'EL', 4, 4), '0,3 EL', 'the original portions are not rounded');
+  assert.equal(show(null, 'EL', 4, 8), 'etwas');
+  assert.deepEqual(toBase({ amount: 2, unit: 'EL' }), { amount: 2, unit: 'EL' }, 'no ml');
 });
 
 test('an empty amount stays empty at any portions', () => {

@@ -188,6 +188,28 @@ test('recipes from step 1.3 survive the change for the new units', (t) => {
   db.close();
 });
 
+test('the spoons of version 1.3.1 are kept', (t) => {
+  const dataDir = tempDir(t);
+  const before = tempDir(t);
+  for (const name of ['001-accounts.sql', '002-recipes.sql', '003-spoon-units.sql']) cpSync(path.join(config.migrationsDir, name), path.join(before, name));
+  const old = openDatabase(dataDir, before).db;
+  old.exec(`
+    INSERT INTO users (id, name, name_key, password_hash, created_at) VALUES ('u', 'Ärmel', 'ärmel', 'hash', '2026-01-01T00:00:00.000Z');
+    INSERT INTO recipes (id, title, base_portions, author_id, created_at, updated_at) VALUES ('r', 'Mondsuppe', 4, 'u', 'x', 'x');
+    INSERT INTO ingredients VALUES ('a', 'r', 0, 500, 'g', 'kg', 'Mondkartoffeln'), ('b', 'r', 1, 1.5, 'Esslöffel', 'Esslöffel', 'Senf'),
+      ('c', 'r', 2, 2, 'Kochlöffel', 'Kochlöffel', 'Mehl');
+  `);
+  old.close();
+
+  const { db } = openDatabase(dataDir, config.migrationsDir);
+  assert.deepEqual(db.prepare('SELECT * FROM ingredients ORDER BY position').raw().all(), [
+    ['a', 'r', 0, 500, 'g', 'kg', 'Mondkartoffeln'],
+    ['b', 'r', 1, 1.5, 'EL', 'EL', 'Senf'],
+    ['c', 'r', 2, 2, 'Stück', 'Stück', 'Kochlöffel Mehl'],
+  ]);
+  db.close();
+});
+
 test('a category is the same in any spelling, umlauts included', async (t) => {
   const { cook, other, create, put } = await kitchen(t);
   const first = await create(cook, { tags: ['Überbacken', 'Süß'] });
@@ -215,8 +237,8 @@ test('the server refuses what does not fit, and keeps the old version whole', as
     'half a portion': { basePortions: 1.5 },
     'minutes as text': { minutes: '30' },
     'negative minutes': { minutes: -1 },
-    'teaspoons': { ingredients: [{ ...line, unit: 'Teelöffel' }] },
-    'abbreviations': { ingredients: [{ ...line, unit: 'EL' }] },
+    'other spoons': { ingredients: [{ ...line, unit: 'Kochlöffel' }] },
+    'spelled out': { ingredients: [{ ...line, unit: 'Esslöffel' }] },
     'cups': { ingredients: [{ ...line, unit: 'Tasse' }] },
     'amount as text': { ingredients: [{ ...line, amount: '1' }] },
     'amount zero': { ingredients: [{ ...line, amount: 0 }] },
@@ -279,7 +301,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();

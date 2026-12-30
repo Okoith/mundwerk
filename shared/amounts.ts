@@ -1,6 +1,6 @@
 // The only place that calculates and rounds amounts. Used by server and client.
 
-export const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Prise', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung', 'Esslöffel', 'Kochlöffel'] as const;
+export const UNITS = ['g', 'kg', 'ml', 'l', 'Stück', 'Prise', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung', 'EL', 'TL'] as const;
 export type Unit = (typeof UNITS)[number];
 
 export const MAX_AMOUNT = 100_000;
@@ -13,6 +13,8 @@ export interface Amount {
 
 const BASE: Partial<Record<Unit, Unit>> = { kg: 'g', l: 'ml' };
 const LARGE: Partial<Record<Unit, Unit>> = { g: 'kg', ml: 'l' };
+/** Nobody measures finer than a quarter of a spoon. They never turn into each other or into ml. */
+const SPOONS: readonly Unit[] = ['EL', 'TL'];
 const PLURALS: Partial<Record<Unit, string>> = {
   Prise: 'Prisen',
   Zehe: 'Zehen',
@@ -53,6 +55,7 @@ export function scale(entered: Amount, basePortions: number, portions: number): 
   if (entered.amount === null || portions === basePortions) return entered;
   const base = toBase(entered);
   const value = (base.amount! * portions) / basePortions;
+  if (SPOONS.includes(base.unit)) return { amount: Math.max(Math.round(value * 4) / 4, 0.25), unit: base.unit };
   const large = LARGE[base.unit];
   // Pieces can be halved, so they keep two digits. Nothing ever becomes zero.
   if (!large) return { amount: Math.max(round(value, 2), 0.01), unit: base.unit };

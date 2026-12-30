@@ -18,8 +18,8 @@ ohne Rückfrage übernommen.
    Mensch prüft und speichert.
 2. **Die KI erfindet nichts.** Fehlende Mengen bleiben leer, Vermutungen werden als
    Rückfrage gezeigt.
-3. **Nur die Einheiten aus der Spec.** Von den Löffeln nur Esslöffel und
-   Kochlöffel, keine Tassen, nichts Angloamerikanisches.
+3. **Nur die Einheiten aus der Spec.** Löffel nur als EL und TL, ohne
+   Umrechnung. Keine Tassen, nichts Angloamerikanisches.
 4. **Der Server prüft alle Rechte.** Zu jeder ändernden Route gehört ein Test, der
    mit einem fremden Konto scheitert.
 5. **Keine Geheimnisse im Client.** KI-Aufrufe laufen nur über den Server.

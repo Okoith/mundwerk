@@ -37,7 +37,7 @@ export function IngredientRows({ rows, onChange, onRemove }: IngredientRowsProps
             aria-label={`Einheit der Zutat ${index + 1}`}
             value={unit}
             onChange={(event) => set(index, { unit: event.target.value as Unit })}
-            className={`h-11 ${unit.length > 7 ? 'w-26' : 'w-18.5'} flex-none max-[359px]:order-2 max-[359px]:flex-1 rounded-[10px] bg-beige px-1`}
+            className="h-11 w-18.5 flex-none max-[359px]:order-2 max-[359px]:flex-1 rounded-[10px] bg-beige px-1"
           >
             {UNITS.map((option) => (
               <option key={option}>{option}</option>
