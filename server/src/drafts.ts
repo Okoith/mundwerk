@@ -254,6 +254,8 @@ export class Drafts {
 
   #summarize(row: DraftRow): DraftSummary {
     const result = row.payload ? (JSON.parse(row.payload) as DraftResult) : undefined;
+    // Most messages promise that the recording is still there. After a restore it may not be.
+    const isGone = row.status === 'failed' && !row.transcript && !fs.existsSync(this.audioPath(row));
     const isOpen = ['uploaded', 'transcribing', 'structuring'].includes(row.status);
     return {
       id: row.id,
@@ -262,7 +264,7 @@ export class Drafts {
       title: result?.recipe.title ?? '',
       seconds: row.audio_seconds,
       createdAt: row.created_at,
-      error: row.status === 'failed' ? describeFailure(row.error) : null,
+      error: row.status === 'failed' ? describeFailure(isGone ? 'recording_gone' : row.error) : null,
     };
   }
 

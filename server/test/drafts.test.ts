@@ -297,6 +297,9 @@ test('a draft whose recording a restore has taken away says so', async (t) => {
   fs.rmSync(path.join(recordingsPath(dataDir), id));
   services.queue.start();
   assert.match((await until(cook, id, 'failed')).error, /gibt es nicht mehr.*zurückgesetzt/);
+  // Also if it had failed before, for another reason.
+  db.prepare("UPDATE drafts SET error = 'listening_died' WHERE id = ?").run(id);
+  assert.match((await until(cook, id, 'failed')).error, /gibt es nicht mehr.*zurückgesetzt/);
   assert.equal(db.prepare('SELECT count(*) FROM drafts').pluck().get(), 1);
 });
 

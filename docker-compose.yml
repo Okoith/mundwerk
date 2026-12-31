@@ -17,6 +17,8 @@ services:
       WHISPER_URL: http://whisper:8000
       # Secrets come from .env, one by one and only for this service. Empty is fine, the
       # app then says in the administration what is missing.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-6}
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
     networks:
       - default
