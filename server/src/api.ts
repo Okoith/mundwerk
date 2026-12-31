@@ -10,9 +10,11 @@ import {
   hashPassword,
   verifyPassword,
 } from './passwords.ts';
+import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
 import { Recipes } from './recipes.ts';
+import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
 import { LoginThrottle } from './throttle.ts';
 import { type User, Users, cleanName } from './users.ts';
@@ -22,6 +24,7 @@ export interface ApiOptions {
   dataDir: string;
   origin: string;
   now?: () => number;
+  services: Services;
 }
 
 const currentUser = (res: Response) => res.locals.user as User;
@@ -52,7 +55,7 @@ function readNewPassword(input: unknown): string {
 }
 
 /** All routes below /api except health. */
-export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): Router {
+export function createApi({ db, dataDir, origin, now = Date.now, services }: ApiOptions): Router {
   const users = new Users(db);
   const sessions = new Sessions(db, now);
   const recipes = new Recipes(db, now);
@@ -160,7 +163,8 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
     next();
   });
 
-  api.use('/recipes', createRecipeApi(recipes));
+  api.use('/recipes', createRecipeApi(recipes, services.drafts));
+  api.use('/drafts', createDraftApi(services.drafts));
 
   api.post('/images', async (req, res) => {
     const id = await images.add(req, currentUser(res));
@@ -201,7 +205,7 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
     res.status(204).end();
   });
 
-  api.use('/admin', createAdminApi(users, sessions, recipes));
+  api.use('/admin', createAdminApi(users, sessions, recipes, services));
 
   api.use(() => {
     throw new HttpError(404, 'Das gibt es hier nicht.');
@@ -209,7 +213,7 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
   return api;
 }
 
-function createRecipeApi(recipes: Recipes): Router {
+function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -235,7 +239,11 @@ function createRecipeApi(recipes: Recipes): Router {
       throw new HttpError(400, `Dieses Rezept hat ${lost}. Lade dafür zuerst unter „Mein Konto“ die neue Version. Deine Eingaben bleiben da.`);
     }
     try {
-      res.json(recipes.save(id, baseVersion, parseRecipe(recipe), currentUser(res)));
+      const user = currentUser(res);
+      const result = recipes.save(id, baseVersion, parseRecipe(recipe), user);
+      // A recipe that was told has the id of its draft.
+      drafts.saved(id, user);
+      res.json(result);
     } catch (error) {
       if (error instanceof InputError) throw new HttpError(400, error.message);
       throw error;
@@ -250,7 +258,45 @@ function createRecipeApi(recipes: Recipes): Router {
   return router;
 }
 
-function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes): Router {
+function createDraftApi(drafts: Drafts): Router {
+  const router = Router();
+
+  router.get('/', (_req, res) => {
+    res.json(drafts.list(currentUser(res)));
+  });
+
+  router.get('/:id', (req, res) => {
+    res.json(drafts.get(req.params.id, currentUser(res)));
+  });
+
+  // The body is the recording. Sending it twice has the same effect as once.
+  router.post('/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!isId(id)) throw new HttpError(400, 'Die Aufnahme kam unvollständig an. Versuch es noch einmal.');
+    const seconds = Number(req.query.seconds);
+    const added = await drafts.add(req, id, seconds > 0 && seconds < 24 * 60 * 60 ? seconds : null, currentUser(res));
+    if (added) res.status(201).json(added);
+  });
+
+  router.post('/:id/retry', (req, res) => {
+    drafts.retry(req.params.id, currentUser(res));
+    res.json(drafts.get(req.params.id, currentUser(res)));
+  });
+
+  router.post('/:id/text', (req, res) => {
+    drafts.useText(req.params.id, currentUser(res));
+    res.json(drafts.get(req.params.id, currentUser(res)));
+  });
+
+  router.delete('/:id', (req, res) => {
+    drafts.remove(req.params.id, currentUser(res));
+    res.status(204).end();
+  });
+
+  return router;
+}
+
+function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers }: Services): Router {
   const admin = Router();
 
   const requireAdmin = (user: User | undefined) => {
@@ -311,6 +357,29 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes): Rou
     requireAdmin(sessions.resume(req, res));
     users.setPassword(user.id, hash, { isStartPassword: true });
     res.json({ user: describeUser(findUser(user.id)), startPassword });
+  });
+
+  const describeSpeech = async () => ({
+    service: settings.get('speechService'),
+    useWordList: settings.get('useWordList'),
+    whisper: await transcribers.whisper.state(),
+    /** Why it cannot be chosen, or null. Never says anything about the key itself. */
+    elevenLabsProblem: transcribers.elevenlabs.problem ?? null,
+  });
+
+  admin.get('/speech', async (_req, res) => {
+    res.json(await describeSpeech());
+  });
+
+  admin.patch('/speech', async (req, res) => {
+    const { service, useWordList } = req.body as Record<string, unknown>;
+    if (service !== undefined && service !== 'whisper' && service !== 'elevenlabs') throw new HttpError(400, 'Diesen Dienst gibt es nicht.');
+    if (useWordList !== undefined && typeof useWordList !== 'boolean') throw new HttpError(400, 'Diese Änderung geht so nicht.');
+    if (service === 'elevenlabs' && transcribers.elevenlabs.problem) throw new HttpError(400, transcribers.elevenlabs.problem);
+    const user = currentUser(res);
+    if (service !== undefined) settings.set('speechService', service, user);
+    if (useWordList !== undefined) settings.set('useWordList', useWordList, user);
+    res.json(await describeSpeech());
   });
 
   admin.get('/trash', (_req, res) => {

@@ -9,6 +9,7 @@
 !daten
 daten/*
 !daten/zutaten.csv
+!daten/whisper-kurzliste.txt
 client/dist
 server/test
 **/node_modules

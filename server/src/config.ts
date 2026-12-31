@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -20,4 +21,10 @@ export const config = {
   dataDir: path.resolve(process.env.DATA_DIR || path.join(root, 'data')),
   migrationsDir: path.join(root, 'server/migrations'),
   clientDir: path.join(root, 'client/dist'),
+  whisperUrl: process.env.WHISPER_URL || 'http://127.0.0.1:8000',
+  // Never logged and never sent to the client, not even in part.
+  elevenLabsKey: process.env.ELEVENLABS_API_KEY || '',
 };
+
+/** Hints for the speech recognition, one line separated by commas. */
+export const readWordList = () => fs.readFileSync(path.join(root, 'daten/whisper-kurzliste.txt'), 'utf8').replace(/\s+/g, ' ').trim();

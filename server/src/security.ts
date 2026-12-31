@@ -6,6 +6,8 @@ const contentSecurityPolicy = [
   "style-src 'self'",
   // blob: is a photo the app itself has just been given and not uploaded yet.
   "img-src 'self' blob:",
+  // The recording that someone listens to before sending it.
+  "media-src blob:",
   "font-src 'self'",
   "connect-src 'self'",
   "manifest-src 'self'",

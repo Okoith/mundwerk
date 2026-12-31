@@ -306,7 +306,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();
@@ -350,7 +350,7 @@ test('the field for whom a recipe is from becomes its description', (t) => {
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql']);
+  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql', '009-drafts.sql']);
   const description = db.prepare('SELECT description FROM recipes WHERE id = ?').pluck();
   cases.forEach(([origin, expected], index) => assert.equal(description.get(String(index)), expected, origin));
   assert.equal(description.get('trash'), 'Von Oma');
