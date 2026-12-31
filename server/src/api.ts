@@ -569,7 +569,7 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
       if (error instanceof InputError) throw new HttpError(400, error.message);
       throw error;
     }
-    if (!name) throw new HttpError(400, 'Gib der Kategorie einen Namen.');
+    if (!name) throw new HttpError(400, 'Trag eine Kategorie ein.');
     recipes.renameCategory(req.params.id, name);
     res.json(recipes.categories());
   });

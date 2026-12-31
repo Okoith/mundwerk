@@ -257,7 +257,7 @@ test('ingredients are suggested, but free text stays', async ({ page }) => {
   await expect(list).toHaveCount(0);
   await name.fill('Zwiebelchen aus Omas Garten');
   await name.press('Enter');
-  await page.getByLabel('Name', { exact: true }).click();
+  await page.getByLabel('Gericht', { exact: true }).click();
   await expect(list).toHaveCount(0);
   await expect(name).toHaveValue('Zwiebelchen aus Omas Garten');
 });

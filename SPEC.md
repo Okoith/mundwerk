@@ -173,8 +173,11 @@ Zeiten aus dem Text:
 ### Editor (`07`, `08`, `09`)
 **Ein** Editor für fünf Fälle: eingesprochen, fotografiert, von Hand neu, bearbeiten, Variante.
 
-- Pflicht ist nur der Name.
-- Der Name ist ein mitwachsendes Feld ohne Zeilenumbrüche. Darunter steht die optionale
+- Pflicht ist nur das Gericht.
+- Das Feld heißt „Gericht", nicht „Name", und schaltet `autocomplete` nicht ab. Sonst schlägt das
+  iPhone offenbar nur den eigenen Kontaktnamen vor. In allen Feldern für Rezepte und die
+  Einkaufsliste sind Vorschläge, Korrektur und Großschreibung am Satzanfang an.
+- Das Gericht ist ein mitwachsendes Feld ohne Zeilenumbrüche. Darunter steht die optionale
   Beschreibung. Beides fehlt so im Mockup.
 - Die Leiste mit Abbrechen und Speichern verschwindet, solange die Bildschirmtastatur offen
   ist. Fehlermeldungen, „Zurückholen" und Rückfragen bleiben sichtbar. Am Computer bleibt die
@@ -189,9 +192,9 @@ Zeiten aus dem Text:
 - Kategorien: Mehrfachauswahl, neue über „+ Eigene". Gibt es den Namen schon,
   wird die vorhandene gewählt. Die fünf Kategorien aus dem Mockup stehen immer als
   Vorschlag da. Was kein Rezept mehr nutzt, verschwindet sonst aus der Auswahl.
-- Grenzen: Name 120 Zeichen, Beschreibung 500 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
+- Grenzen: Gericht 120 Zeichen, Beschreibung 500 Zeichen, 100 Zutaten, 60 Schritte zu 2000 Zeichen, 12 Kategorien zu
   24 Zeichen. Alle stehen in `shared/recipe.ts`.
-- Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Name als freier Text.
+- Zutaten: Menge als Zahl, Einheit als Auswahlmenü, Zutat als freier Text.
 - Ab zwei Buchstaben erscheinen bis zu fünf Vorschläge aus `daten/zutaten.csv`. Zuerst, was so
   beginnt, darin nach Häufigkeit. Synonyme werden mitgesucht. Übernommen wird nur, was man
   antippt.

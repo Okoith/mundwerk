@@ -110,7 +110,7 @@ test('several recipes on a photo: the app asks which one, and forgets the photo 
   await page.getByRole('link', { name: /wartet auf deine Antwort/ }).click();
   await button(page, 'Sternsuppe').click();
   await review(page);
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Sternsuppe');
+  await expect(page.getByLabel('Gericht', { exact: true })).toHaveValue('Sternsuppe');
   await button(page, 'Speichern').click();
   await button(page, 'Ohne Original speichern').click();
   await expect(page).toHaveURL(/\/rezepte\//);

@@ -31,14 +31,16 @@ test('rename, merge and remove a category', async ({ page }) => {
 
   // A free name.
   const green = `c${unique()}`;
-  await page.getByLabel('Name', { exact: true }).fill(green);
+  await expect(page.getByLabel('Kategorie', { exact: true })).toHaveAttribute('autocorrect', 'on');
+  await expect(page.getByLabel('Kategorie', { exact: true })).not.toHaveAttribute('autocomplete');
+  await page.getByLabel('Kategorie', { exact: true }).fill(green);
   await page.getByRole('button', { name: 'Umbenennen' }).click();
   await expect(page.getByRole('status').first()).toHaveText(`„${red}“ heißt jetzt „${green}“.`);
   await expect(row(red).getByRole('button')).toHaveCount(0);
 
   // A taken one, however it is written.
   await row(green).getByRole('button').click();
-  await page.getByLabel('Name', { exact: true }).fill(blue.toUpperCase());
+  await page.getByLabel('Kategorie', { exact: true }).fill(blue.toUpperCase());
   await page.getByRole('button', { name: 'Umbenennen' }).click();
   const question = page.getByRole('alertdialog');
   await expect(question).toContainText(`„${blue}“ gibt es schon.`);

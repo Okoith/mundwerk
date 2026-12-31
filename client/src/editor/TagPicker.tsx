@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { LIMITS, SUGGESTED_TAGS, textKey } from '../../../shared/recipe.ts';
+import { WORDS } from '../components/GrowingText.tsx';
 import { inputLook } from '../components/fields.tsx';
 import { useLoad } from '../useLoad.ts';
 
@@ -60,7 +61,7 @@ export function TagPicker({ selected, onChange }: { selected: string[]; onChange
           <input
             autoFocus
             aria-label="Neue Kategorie"
-            autoComplete="off"
+            {...WORDS}
             enterKeyHint="done"
             maxLength={LIMITS.tagName}
             placeholder="z. B. Grillen"

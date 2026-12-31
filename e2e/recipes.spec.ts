@@ -1,9 +1,9 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 import { createUser, expectUsable, login, newName, otherPhone } from './helpers.ts';
 
 const newTitle = (name = 'Mondsuppe') => `${name} ${Math.random().toString(36).slice(2, 8)}`;
 const bar = (page: Page) => page.getByRole('alertdialog');
-const title = (page: Page) => page.getByLabel('Name', { exact: true });
+const title = (page: Page) => page.getByLabel('Gericht', { exact: true });
 const save = (page: Page) => page.getByRole('button', { name: 'Speichern' }).click();
 const step = (page: Page, number: number) => page.getByLabel(`Schritt ${number}`, { exact: true });
 
@@ -53,7 +53,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   await expectUsable(page);
 
   await save(page);
-  await expect(page.getByRole('alert')).toHaveText('Gib dem Gericht noch einen Namen.');
+  await expect(page.getByRole('alert')).toHaveText('Trag noch ein, wie das Gericht heißt.');
   await expect(title(page)).toBeFocused();
 
   const name = newTitle();
@@ -402,4 +402,21 @@ test('an empty description takes no space, a draft of an older app keeps its "fr
   await page.reload();
   await expect(title(page)).toHaveValue('Angefangen');
   await expect(page.getByLabel('Beschreibung')).toHaveValue('Von Oma');
+});
+
+test('the keyboard may suggest and correct words, and nothing looks like a field for a contact', async ({ page }) => {
+  await page.goto('/neu/schreiben');
+  await page.getByRole('button', { name: '+ Eigene' }).click();
+  const fields = ['Gericht', 'Beschreibung', 'Zutat 1', 'Schritt 1', 'Neue Kategorie'].map((name) => page.getByLabel(name, { exact: true }));
+  await expect(title(page)).toHaveAttribute('placeholder', 'z. B. Kürbiscurry');
+  const check = async (field: Locator) => {
+    await expect(field).toHaveAttribute('autocorrect', 'on');
+    await expect(field).toHaveAttribute('autocapitalize', 'sentences');
+    await expect(field).toHaveAttribute('spellcheck', 'true');
+    const all = await field.evaluate((element) => [...element.attributes].map(({ name, value }) => `${name}=${value}`).join(' '));
+    expect(all).not.toMatch(/(^| )autocomplete=|\bname\b/i);
+  };
+  for (const field of fields) await check(field);
+  await page.goto('/einkauf');
+  await check(page.getByLabel('Eigener Eintrag'));
 });

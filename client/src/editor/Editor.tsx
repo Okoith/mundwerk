@@ -412,14 +412,13 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               />
             </div>
             <TextArea
-              label="Name"
+              label="Gericht"
               singleLine
               data-field="title"
               aria-invalid={wrongField === 'title'}
-              autoComplete="off"
               enterKeyHint="done"
               maxLength={LIMITS.title}
-              placeholder="Wie heißt das Gericht?"
+              placeholder="z. B. Kürbiscurry"
               className="font-serif text-xl aria-invalid:border-rot"
               value={form.title}
               onChange={(title) => change({ title })}

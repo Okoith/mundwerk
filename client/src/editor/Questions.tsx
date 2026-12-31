@@ -31,7 +31,7 @@ export function Questions({ questions, title, portions, isWritten = false, onDon
         switch (question.kind) {
           case 'title':
             return (
-              <Card key="title" text={`${isWritten ? 'Auf dem Foto steht kein Name.' : 'Einen Namen hast du nicht gesagt.'} Passt „${title}“?`}>
+              <Card key="title" text={`${isWritten ? 'Auf dem Foto steht nicht, wie das Gericht heißt.' : 'Du hast nicht gesagt, wie das Gericht heißt.'} Passt „${title}“?`}>
                 <Yes onClick={done}>Passt so</Yes>
                 <No onClick={show}>Ändern</No>
               </Card>

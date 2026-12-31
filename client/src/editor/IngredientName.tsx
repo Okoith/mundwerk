@@ -78,7 +78,6 @@ export function IngredientName({ label, value, onChange, className, placeholder 
         aria-autocomplete="list"
         aria-controls={isOpen ? id : undefined}
         aria-activedescendant={isOpen && active >= 0 ? `${id}-${active}` : undefined}
-        autoComplete="off"
         enterKeyHint={onEnter ? 'done' : 'next'}
         maxLength={maxLength}
         placeholder={placeholder}

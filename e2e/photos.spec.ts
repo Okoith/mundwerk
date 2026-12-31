@@ -6,7 +6,7 @@ const colour = (background: string) => sharp({ create: { width: 1200, height: 90
 const [tomato, leek] = [await colour('#c03020'), await colour('#3a7a30')];
 const file = (buffer: Buffer, name = 'foto.jpg') => ({ name, mimeType: 'image/jpeg', buffer });
 const newTitle = () => `Fototopf ${Math.random().toString(36).slice(2, 8)}`;
-const title = (page: Page) => page.getByLabel('Name', { exact: true });
+const title = (page: Page) => page.getByLabel('Gericht', { exact: true });
 const save = (page: Page) => page.getByRole('button', { name: 'Speichern' }).click();
 const alert = (page: Page) => page.getByRole('alert').filter({ hasText: /./ });
 

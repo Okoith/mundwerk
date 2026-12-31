@@ -3,6 +3,7 @@ import { type Category, LIMITS, textKey } from '../../../shared/recipe.ts';
 import { ApiError, request } from '../api.ts';
 import { Button } from '../components/Button.tsx';
 import { FormError, TextField, inputLook } from '../components/fields.tsx';
+import { WORDS } from '../components/GrowingText.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
 import { useAction } from '../useAction.ts';
@@ -142,7 +143,7 @@ function Edit({ category, others, busy, onRename, onMerge, onRemove }: EditProps
   return (
     <>
       <form onSubmit={submit} className="flex flex-col gap-3">
-        <TextField label="Name" value={name} maxLength={LIMITS.tagName} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+        <TextField label="Kategorie" {...WORDS} value={name} maxLength={LIMITS.tagName} onChange={(event) => setName(event.target.value)} />
         <Button type="submit" disabled={busy || !name.trim() || name.trim() === category.name}>
           Umbenennen
         </Button>
