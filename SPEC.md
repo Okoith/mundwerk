@@ -57,6 +57,7 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_recipes**: `user_id`, `recipe_id`, `portions`
 - **shopping_items**: `id` (kommt vom Handy), `user_id`, `text`, `created_at` (eigene Einträge)
 - **shopping_ticks**: `user_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit)
+- **shopping_changes**: `user_id`, `id`, `created_at` (schon angekommene Änderungen eines Handys, 60 Tage)
 - **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
   `attempts`, `requested_by` (wer „Neu malen" getippt hat, leer bei automatischen), `scene` (die
   geprüfte Antwort von Claude, damit sie nach einem Neustart nicht noch einmal bezahlt wird),
@@ -210,16 +211,20 @@ Einträge auf.
 - Die Liste rechnet immer mit dem aktuellen Stand des Rezepts. Kommt ein Rezept in den
   Papierkorb, verschwindet es von der Liste.
 - Oben steht je Rezept eine Karte mit Bild und Portionen. Das Kreuz nimmt es herunter.
+- Höchstens 50 Rezepte. Ein Rezept ohne Zutaten hat den Knopf nicht. Wiederhergestellt aus dem
+  Papierkorb kommt ein Rezept nicht von selbst auf die Liste zurück.
 
 **Zusammenzählen**
 - Je Zutat eine Zeile. Gleich sind Zutaten nur bei gleichem Namen oder wenn
   `daten/zutaten.csv` sie als Mehrzahl oder Synonym kennt. Keine Ähnlichkeitssuche.
+  Ein Synonym, das zu zwei Zutaten gehört, verbindet keine davon.
 - Addiert wird nur bei gleicher Einheit (`g` mit `kg` und `ml` mit `l` gelten als gleich).
   Löffel nur mit der gleichen Einheit, `EL` also nie mit `TL`, `g` oder `ml`. Verschiedene
   Einheiten stehen nebeneinander in der Zeile, zum Beispiel „200 g + 2 EL".
 - Eine Zutat ohne Menge zeigt „etwas". Gibt es daneben eine Menge, steht nur die Menge da.
 - Erst zusammenzählen, dann runden. `Stück`, `Bund`, `Zehe`, `Scheibe`, `Dose` und `Packung`
-  werden aufgerundet. Gerechnet wird nur in `shared/amounts.ts`.
+  werden aufgerundet, alles andere wie im Rezept. Stehen alle Beiträge bei den Portionen ihres
+  Rezepts, bleibt die genaue Summe. Gerechnet wird nur in `shared/amounts.ts`.
 - Wasser erscheint nicht auf der Liste. Mineralwasser schon.
 
 **Eigene Einträge**
@@ -244,6 +249,9 @@ Einträge auf.
   Background Sync, das iPhone kann es nicht. Zweimal senden hat dieselbe Wirkung wie einmal.
 - Auf zwei Geräten gilt je Zeile die Änderung, die zuletzt auf dem Server ankommt. Eine
   Änderung an einer Zeile überschreibt nie andere Zeilen.
+- Rezepte dazunehmen, ihre Portionen ändern, sie herunternehmen und „Liste leeren" brauchen Netz.
+- Startet die App ohne Netz, zeigt sie „Gerade keine Verbindung" mit einem Knopf zur Einkaufsliste.
+  Die übrigen Seiten brauchen Netz.
 - Was auf dem Handy liegt, gehört zum Konto. Beim Abmelden wird es gelöscht. Gibt es noch nicht
   Abgeglichenes, warnt die App vorher.
 

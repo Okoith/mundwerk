@@ -36,5 +36,6 @@ export const config = {
 /** Hints for the speech recognition, one line separated by commas. */
 export const readWordList = () => fs.readFileSync(path.join(root, 'daten/whisper-kurzliste.txt'), 'utf8').replace(/\s+/g, ' ').trim();
 
+export const readIngredients = () => parseIngredients(fs.readFileSync(path.join(root, 'daten/zutaten.csv'), 'utf8'));
 /** Hints for Claude, so that the same ingredient always gets the same name. */
-export const readIngredientNames = () => parseIngredients(fs.readFileSync(path.join(root, 'daten/zutaten.csv'), 'utf8')).map(({ name }) => name);
+export const readIngredientNames = () => readIngredients().map(({ name }) => name);

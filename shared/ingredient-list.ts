@@ -4,6 +4,8 @@ export interface KnownIngredient {
   /** Empty if it is not counted or stays the same. */
   plural: string;
   synonyms: string[];
+  /** Where it stands in a shop. */
+  department: string;
 }
 
 /** The most frequent come first, as in the file. */
@@ -13,6 +15,6 @@ export const parseIngredients = (csv: string): KnownIngredient[] =>
     .slice(1)
     .filter(Boolean)
     .map((line) => {
-      const [name = '', plural = '', synonyms = ''] = line.split(';');
-      return { name, plural, synonyms: synonyms.split('|').filter(Boolean) };
+      const [name = '', plural = '', synonyms = '', department = ''] = line.split(';');
+      return { name, plural, synonyms: synonyms.split('|').filter(Boolean), department };
     });

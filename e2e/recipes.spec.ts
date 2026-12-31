@@ -94,7 +94,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   await expect(page.getByText('0,5 kg')).toBeVisible();
   await expect(page.getByText('etwas')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Einkaufsliste|Kochmodus|Variante/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Kochmodus|Variante/ })).toHaveCount(0);
   await expectUsable(page);
 
   const more = page.getByRole('button', { name: 'Eine Portion mehr' });

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { LIMITS } from '../../../shared/recipe.ts';
+import { leadingAmount } from '../../../shared/shopping.ts';
 import { GrowingText } from '../components/GrowingText.tsx';
 import { suggestIngredients } from './ingredients.ts';
 import type { Suggestion } from './suggestions.ts';
@@ -9,6 +10,12 @@ interface IngredientNameProps {
   value: string;
   onChange(name: string): void;
   className: string;
+  placeholder?: string;
+  maxLength?: number;
+  /** "2 l Mil" also finds something, and the "2 l" stays. */
+  startsWithAmount?: boolean;
+  /** Enter without choosing a suggestion. */
+  onEnter?(): void;
 }
 
 /**
@@ -16,7 +23,7 @@ interface IngredientNameProps {
  * own "datalist" looks different everywhere and cannot find synonyms. The list belongs
  * to the next element around it that is positioned.
  */
-export function IngredientName({ label, value, onChange, className }: IngredientNameProps) {
+export function IngredientName({ label, value, onChange, className, placeholder = 'Zutat', maxLength = LIMITS.ingredientName, startsWithAmount = false, onEnter }: IngredientNameProps) {
   const id = useId();
   const list = useRef<HTMLUListElement>(null);
   /** The text someone is typing right now. Texts from before need no suggestions. */
@@ -29,11 +36,11 @@ export function IngredientName({ label, value, onChange, className }: Ingredient
     setActive(-1);
     if (typed === undefined) return setSuggestions([]);
     let outdated = false;
-    void suggestIngredients(typed).then((found) => !outdated && setSuggestions(found));
+    void suggestIngredients(typed.slice(startsWithAmount ? leadingAmount(typed).length : 0)).then((found) => !outdated && setSuggestions(found));
     return () => {
       outdated = true;
     };
-  }, [typed]);
+  }, [typed, startsWithAmount]);
 
   // The keyboard and the bar at the bottom would cover it.
   useEffect(() => {
@@ -41,7 +48,7 @@ export function IngredientName({ label, value, onChange, className }: Ingredient
   }, [isOpen, suggestions.length]);
 
   function choose({ name }: Suggestion) {
-    onChange(name);
+    onChange((startsWithAmount ? leadingAmount(value) : '') + name);
     setTyped(undefined);
   }
 
@@ -49,7 +56,10 @@ export function IngredientName({ label, value, onChange, className }: Ingredient
     if (event.key === 'Enter') {
       event.preventDefault();
       if (isOpen && suggestions[active]) choose(suggestions[active]);
-      else setTyped(undefined);
+      else {
+        setTyped(undefined);
+        onEnter?.();
+      }
     } else if (isOpen && event.key === 'Escape') {
       setTyped(undefined);
     } else if (isOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -69,9 +79,9 @@ export function IngredientName({ label, value, onChange, className }: Ingredient
         aria-controls={isOpen ? id : undefined}
         aria-activedescendant={isOpen && active >= 0 ? `${id}-${active}` : undefined}
         autoComplete="off"
-        enterKeyHint="next"
-        maxLength={LIMITS.ingredientName}
-        placeholder="Zutat"
+        enterKeyHint={onEnter ? 'done' : 'next'}
+        maxLength={maxLength}
+        placeholder={placeholder}
         value={value}
         onKeyDown={onKeyDown}
         onBlur={() => setTyped(undefined)}

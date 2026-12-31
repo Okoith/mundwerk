@@ -16,6 +16,7 @@ import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
 import { Recipes } from './recipes.ts';
 import type { Illustrations } from './illustrations.ts';
+import type { ShoppingLists } from './shopping.ts';
 import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
 import { describeForAdmins } from './stage-messages.ts';
@@ -81,7 +82,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   // Before the session check, so that a route without "await" checks the rights and
   // acts on them in one go. Two admins can then never remove each other at once.
   // A recipe at all its limits has about 150,000 characters of up to three bytes.
-  api.use(['/recipes', '/tidy'], express.json({ limit: '600kb' }));
+  api.use(['/recipes', '/tidy', '/shopping'], express.json({ limit: '600kb' }));
   api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
     req.body ??= {};
     next();
@@ -172,6 +173,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations));
   api.use('/drafts', createDraftApi(services.drafts));
   api.use('/tidy', createTidyApi(services.tidyJobs));
+  api.use('/shopping', createShoppingApi(services.shopping));
 
   api.post('/images', async (req, res) => {
     const id = await images.add(req, currentUser(res));
@@ -218,6 +220,31 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     throw new HttpError(404, 'Das gibt es hier nicht.');
   });
   return api;
+}
+
+function createShoppingApi(shopping: ShoppingLists): Router {
+  const router = Router();
+  router.get('/', (_req, res) => {
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/', (_req, res) => {
+    shopping.clear(currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.put('/recipes/:id', (req, res) => {
+    shopping.setRecipe(req.params.id, (req.body as Record<string, unknown>).portions, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/recipes/:id', (req, res) => {
+    shopping.removeRecipe(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  /** What a phone did meanwhile, perhaps without a network. */
+  router.post('/changes', (req, res) => {
+    const dropped = shopping.apply((req.body as Record<string, unknown>).changes, currentUser(res));
+    res.json({ state: shopping.get(currentUser(res)), dropped });
+  });
+  return router;
 }
 
 function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations): Router {

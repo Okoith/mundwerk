@@ -169,7 +169,11 @@ export class Recipes {
     const row = this.#row(id);
     if (!row || row.deleted_at) throw notFound();
     if (!mayEdit(user, row)) throw new HttpError(403, 'Dieses Rezept kannst du nicht löschen, es ist nicht deins.');
-    this.#db.prepare('UPDATE recipes SET deleted_at = ? WHERE id = ?').run(this.#iso(0), id);
+    this.#db.transaction(() => {
+      this.#db.prepare('UPDATE recipes SET deleted_at = ? WHERE id = ?').run(this.#iso(0), id);
+      // Gone from all shopping lists, and it does not come back there if it is restored weeks later.
+      this.#db.prepare('DELETE FROM shopping_recipes WHERE recipe_id = ?').run(id);
+    })();
   }
 
   trash(): TrashedRecipe[] {

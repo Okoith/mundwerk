@@ -1,5 +1,7 @@
 import type { Database } from 'better-sqlite3';
+import { createShop } from '../../shared/shopping.ts';
 import { Claude, type ClaudeOptions } from './claude.ts';
+import { readIngredients } from './config.ts';
 import { Drafts } from './drafts.ts';
 import { Illustrations } from './illustrations.ts';
 import { Images } from './images.ts';
@@ -8,6 +10,7 @@ import { Queue } from './queue.ts';
 import { RecipeWriter } from './recipe-writer.ts';
 import { Recipes } from './recipes.ts';
 import { Settings } from './settings.ts';
+import { ShoppingLists } from './shopping.ts';
 import type { Transcribers, Whisper } from './speech.ts';
 import { TidyJobs } from './tidy.ts';
 import { Usage } from './usage.ts';
@@ -55,6 +58,7 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     queue,
     tidyJobs,
     illustrations,
+    shopping: new ShoppingLists(db, recipes, createShop(readIngredients()), now),
     transcribers,
     wordList,
     start() {

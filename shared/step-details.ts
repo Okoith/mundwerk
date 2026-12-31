@@ -134,6 +134,13 @@ function readName(name: string, { entries, longest }: Vocabulary): { own: string
   });
 }
 
+/** The entry that a line of a shopping list is about, however it is described. The first one of several. */
+export function recognise(name: string, vocabulary: Vocabulary): { entry: KnownIngredient; isOnlyOne: boolean } | undefined {
+  const parts = readName(name, vocabulary);
+  const found = parts.find(({ entry }) => entry !== undefined);
+  return found && { entry: vocabulary.list[found.entry!]!, isOnlyOne: parts.length === 1 };
+}
+
 function claimsOf(ingredients: { name: string }[], vocabulary: Vocabulary): Map<string, Claim[]> {
   const claims = new Map<string, Claim[]>();
   const names = ingredients.map(({ name }) => readName(name, vocabulary));

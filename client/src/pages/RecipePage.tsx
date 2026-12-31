@@ -10,6 +10,7 @@ import { Page } from '../components/Page.tsx';
 import { PictureTools } from '../components/PictureTools.tsx';
 import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
+import { ShoppingButton } from '../components/ShoppingButton.tsx';
 import { useWayBack } from '../history.ts';
 import { StepExtras, useStepDetails } from '../components/StepExtras.tsx';
 import { photoUrl } from '../photos.ts';
@@ -94,6 +95,7 @@ function RecipeView({ recipe, onChange }: { recipe: Recipe; onChange(recipe: Rec
               </ul>
             </section>
           )}
+          <ShoppingButton recipe={recipe} portions={portions} />
 
           {steps.length > 0 && (
             <section>

@@ -19,6 +19,7 @@ import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
 import { RecordPage } from './pages/RecordPage.tsx';
 import { RecipePage } from './pages/RecipePage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
+import { ShoppingPage } from './pages/ShoppingPage.tsx';
 import { SpeechPage } from './pages/SpeechPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
 import { UsagePage } from './pages/UsagePage.tsx';
@@ -27,6 +28,7 @@ import { UsersPage } from './pages/UsersPage.tsx';
 import { usePageMemory } from './history.ts';
 import { useSessionState } from './session.tsx';
 import { useKeyboardSpace } from './keyboard.ts';
+import { useSynchronisation } from './shopping/useSynchronisation.ts';
 import { forgetLists } from './useLoad.ts';
 
 export function App() {
@@ -36,7 +38,9 @@ export function App() {
     case 'loading':
       return <p className="appear-late p-8 text-center text-braun-leise">Einen Moment …</p>;
     case 'offline':
-      return <OfflinePage />;
+      if (!state.session) return <OfflinePage />;
+      // The same place and key as below, so that the page stays when the network is back.
+      return <Pages key={state.session.id} userId={state.session.id} isAdmin={state.session.isAdmin} isOffline />;
     case 'anonymous':
       return <LoginPage />;
     case 'known':
@@ -44,13 +48,14 @@ export function App() {
         <FirstPasswordPage />
       ) : (
         // The key throws away everything on screen when another person logs in.
-        <Pages key={state.session.id} isAdmin={state.session.isAdmin} />
+        <Pages key={state.session.id} userId={state.session.id} isAdmin={state.session.isAdmin} />
       );
   }
 }
 
-function Pages({ isAdmin }: { isAdmin: boolean }) {
+function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin: boolean; isOffline?: boolean }) {
   const { pathname } = useLocation();
+  useSynchronisation(userId);
   const shell = useKeyboardSpace();
   const main = useRef<HTMLElement>(null);
   usePageMemory(main);
@@ -58,6 +63,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
   useState(forgetLists);
   // Recording and editor fill the screen and have their own buttons at the bottom.
   const editing = /^\/(neu(\/schreiben)?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
+  if (isOffline && pathname !== '/einkauf') return <OfflinePage hasList />;
   return (
     <ToastProvider>
       <div ref={shell} className="[container-type:size] relative flex h-dvh flex-col">
@@ -75,16 +81,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/suche" element={<SearchPage />} />
-                <Route
-                  path="/einkauf"
-                  element={
-                    <PlaceholderPage
-                      title="Einkaufsliste"
-                      message="Deine Liste kommt noch"
-                      text="Später sammelst du hier die Zutaten für deine Rezepte und hakst sie im Laden ab."
-                    />
-                  }
-                />
+                <Route path="/einkauf" element={<ShoppingPage />} />
                 <Route path="/gemerkt" element={<FavoritesPage />} />
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />
