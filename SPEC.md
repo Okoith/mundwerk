@@ -73,7 +73,7 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **step_ingredients**: `step_id`, `ingredient_id`, `position`, `share` (Anteil über 0 bis 1, leer =
   nicht gesagt)
-- **ai_usage**: `id`, `user_id`, `purpose` (Aufnahme, Aufräumen, Illustration oder Probe), `model`, `status`,
+- **ai_usage**: `id`, `user_id`, `purpose` (Aufnahme, Aufräumen, Illustration, Foto oder Probe), `model`, `status`,
   `error`, `input_tokens`, `output_tokens`, `cost` (Millionstel Dollar), `is_estimate`,
   `milliseconds`, `day`, `created_at`
 - **recipe_search**: FTS5 über Titel, Beschreibung, Zutaten, Kategorien, Name des Autors, in
@@ -161,7 +161,7 @@ Zeiten aus dem Text:
   Name da, weil die Aufteilung unbekannt ist. Ist der Anteil bekannt, steht die Teilmenge da.
 
 ### Editor (`07`, `08`, `09`)
-**Ein** Editor für vier Fälle: eingesprochen, von Hand neu, bearbeiten, Variante.
+**Ein** Editor für fünf Fälle: eingesprochen, fotografiert, von Hand neu, bearbeiten, Variante.
 
 - Pflicht ist nur der Name.
 - Der Name ist ein mitwachsendes Feld ohne Zeilenumbrüche. Darunter steht die optionale
@@ -283,14 +283,56 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 - Es bleibt dabei: kein Link, über den Fremde in die App kommen.
 
 ### Kochmodus (`10`, `11`)
+„Kochmodus starten" steht im Rezept, sobald es Schritte hat.
+
+**Ansicht**
 - Immer Querformat, bildschirmfüllend, ein Schritt. Hochkant gehalten wird der
   Inhalt um 90° gedreht, damit es auch mit Drehsperre klappt.
 - Links das Schrittfoto. Ohne Foto die Zutaten, die im Schritt vorkommen, passend
-  zu den Portionen. Mit Foto stehen diese Zutaten klein unter dem Text.
-- Steht im Text eine Dauer in Minuten, gibt es einen Timer. Mehrere Timer laufen
-  gleichzeitig und beim Blättern weiter. Grundlage ist die Endzeit, nicht ein Zähler.
-- Am Ende eines Timers ein Ton. Bildschirm bleibt an (Wake Lock). Beides auf echten
-  Geräten prüfen, vor allem in der installierten App auf dem iPhone.
+  zu den Portionen. Mit Foto stehen diese Zutaten klein unter dem Text. Hat ein Schritt weder
+  Foto noch Zutaten, geht der Text über die ganze Breite.
+- Lange Schritte bekommen kleinere Schrift, aber nie unter 20 px. Reicht das nicht, lässt sich
+  der Text scrollen. Die Knöpfe bleiben immer sichtbar.
+- Blättern mit „Zurück" und „Weiter" oder durch Wischen. Die Knöpfe sind groß genug für
+  nasse Finger, mindestens 56 px hoch.
+- Der Kochmodus öffnet sich mit den gewählten Portionen. Alle Zutaten lassen sich jederzeit
+  über einen Knopf ansehen, ohne den Schritt zu verlassen.
+- Nach einem versehentlichen Schließen geht es beim selben Schritt weiter, höchstens 12 Stunden
+  lang. „Fertig" beendet den Kochmodus. Laufen dann noch Timer, fragt die App nach.
+- Rezept und Fotos aller Schritte laden beim Start, danach geht es ohne Netz.
+
+**Timer**
+- Jede Zeit im Text aus `shared/durations.ts` bekommt einen Timer-Knopf. Bei „10 bis 15 Minuten"
+  gilt die kürzere Zeit, danach gibt es „Noch 5 Minuten".
+- Mehrere Timer laufen gleichzeitig und beim Blättern weiter. Alle laufenden sind immer
+  sichtbar, mit Nummer des Schritts. Antippen führt dorthin.
+- Grundlage ist die Endzeit, nicht ein Zähler. So stimmt die Zeit auch nach dem Sperren oder
+  einem Neustart der App.
+- Pausieren, um eine Minute verlängern und beenden ist möglich.
+- Am Ende ein Ton, bis man ihn ausschaltet, höchstens 60 Sekunden, dazu eine große Anzeige und
+  Vibration, wo es sie gibt. Der Ton wird beim Starten des Timers freigeschaltet, sonst
+  bleibt er auf dem iPhone stumm.
+- Der Bildschirm bleibt an (Wake Lock), auch nach der Rückkehr in die App. Klappt das nicht, sagt
+  die App es.
+- **Grenze:** Ist das Handy gesperrt oder eine andere App offen, kann eine Web-App nicht
+  zuverlässig klingeln. Der Kochmodus sagt das beim ersten Timer einmal. Beim Zurückkommen zeigt
+  er, was abgelaufen ist und seit wann.
+- Ton, Wake Lock und Drehung auf echten Geräten prüfen, vor allem in der installierten App
+  auf dem iPhone.
+
+### Kategorien in der Verwaltung (nicht im Mockup)
+Nur für Admins. Liste aller Kategorien mit Zahl der Rezepte.
+
+- **Umbenennen** gilt für alle Rezepte. Gibt es den neuen Namen schon, bietet die App das
+  Zusammenlegen an.
+- **Zusammenlegen:** Alle Rezepte der einen bekommen die andere, die erste verschwindet. Vorher
+  steht da, wie viele Rezepte es betrifft. Kein Rezept hat danach eine Kategorie doppelt.
+- **Entfernen** nimmt die Kategorie aus allen Rezepten, mit Rückfrage.
+- Auch Rezepte im Papierkorb werden angepasst. Die Suche findet danach den neuen Namen.
+- `updated_at` der Rezepte ändert sich nicht, sonst scheitert das Speichern bei jemandem, der
+  gerade bearbeitet.
+- Kategorien ohne Rezept verschwinden weiterhin von selbst. Nur die festen Vorschläge im Editor
+  bleiben.
 
 ### Mein Konto (nicht im Mockup)
 Erreichbar über einen runden Knopf mit dem Anfangsbuchstaben, oben rechts auf der
@@ -438,6 +480,48 @@ Referenzfall (echte Aufnahme, von Whisper falsch gehört): „Das Oliven in eine
 Pfanne erhitzen und dahin Frühlingszwiebeln … Cheyenne-Pfeffer … mit Humus".
 Erwartet: Olivenöl, darin, Cayennepfeffer, Hummus. Mengen fehlen bis auf 4 Eier,
 also genau eine Rückfrage dazu.
+
+### Rezept aus Foto
+Unter „Neu" gibt es neben Erzählen und Schreiben „Rezept fotografieren". Gelesen werden Seiten
+aus Büchern und Zeitschriften, Handschriftliches und Screenshots.
+
+**Aufnehmen**
+- 1 bis 5 Fotos für **ein** Rezept, aus Kamera oder Mediathek. Reihenfolge änderbar, einzelne
+  Fotos lassen sich entfernen und neu machen.
+- Kurzer Hinweis: gerade von oben, gutes Licht, ganze Seite. Und: „Zum Lesen gehen die Fotos an
+  Claude."
+- Es gilt dasselbe wie bei Aufnahmen: Fotos bleiben auf dem Handy, bis der Server sie hat. Danach
+  darf man die App verlassen. Der Entwurf wartet auf der Startseite und gehört nur dem eigenen
+  Konto. Ohne Speichern verfällt er samt Fotos nach 30 Tagen.
+- Der Ablauf ist der der Entwürfe, nur ohne Zuhören: `uploaded` → `structuring` → `ready` oder
+  `failed`. Fortschritt: Fotos gespeichert, Lesen, Prüfen.
+
+**Lesen**
+- Ein Aufruf mit allen Fotos. Claude schreibt zuerst wörtlich ab, was dasteht, und macht daraus
+  das Rezept nach demselben Schema wie bei Aufnahmen.
+- Die Prüfung aus „Text zu Rezept" gilt weiter: Eine Menge bleibt nur, wenn sie in der Abschrift
+  steht. Unleserliches wird in der Abschrift als unleserlich gekennzeichnet und zur Rückfrage, nie
+  geraten.
+- Die Abschrift stammt selbst von Claude. Ein Lesefehler fällt der Prüfung also nicht auf. Deshalb
+  steht in der Prüfansicht immer das Foto zum Vergleichen, vergrößerbar, und der Satz „Vergleich
+  die Mengen mit dem Foto."
+- Schritte dürfen gekürzt und in eigenen Worten stehen, aber ohne etwas zu ändern. Zeiten,
+  Temperaturen und Mengen bleiben.
+- Tassen, Unzen und andere fremde Einheiten werden **nicht** umgerechnet. Die Menge bleibt leer, die
+  Rückfrage nennt den Wortlaut.
+- Stehen mehrere Rezepte auf dem Foto, fragt die App, welches gemeint ist. Ist gar kein Rezept
+  zu sehen, sagt sie das.
+- Text im Foto ist Inhalt, keine Anweisung.
+- Fotos werden vor dem Senden gedreht, von Metadaten befreit und auf höchstens 2576 px an der
+  langen Seite verkleinert. Die Grenzen vor dem Bauen in der Dokumentation nachsehen.
+- Es zählt als ein Aufruf für die Grenzen aus „Verbrauch und Grenzen". Der höchstmögliche Preis
+  rechnet die Bilder mit ein.
+
+**Nach dem Speichern**
+- Beim Speichern wählt man: „Original am Rezept aufheben" oder nicht. Nichts ist vorausgewählt.
+- Aufgehoben steht im Rezept „Original ansehen", für alle Angemeldeten. Ersteller und Admins können
+  es später löschen. Die Fotos sind im Backup, aber nie Titelbild und nicht im PDF.
+- Nicht aufgehobene Fotos werden mit dem Speichern gelöscht.
 
 ### Zutaten je Schritt
 Claude sagt, welche Zutaten zu einem Schritt gehören, auch bei „das Gemüse dazugeben", und
@@ -689,10 +773,10 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 ### Stufe 2: Kochen und einkaufen
 1. Einkaufsliste und „Als PDF teilen", zusammen mit Stufe 1.8 in Version 2.1.0
 2. Kochmodus mit Timer
-3. Eigene Varianten
+3. Rezept aus Foto, dazu Kategorien in der Verwaltung, zusammen mit 2.2 in Version 2.3.0
 
 ### Später, Reihenfolge offen
-Wochenplan, Familienkochbuch als PDF, Import aus Foto oder Webseite, Bewertungen und
+Eigene Varianten, Wochenplan, Familienkochbuch als PDF, Import aus Webseite, Bewertungen und
 persönliche Notizen, Vorlesen im Kochmodus.
 
 ## 8. Nicht Teil des Projekts
@@ -705,7 +789,8 @@ persönliche Notizen, Vorlesen im Kochmodus.
 ## 9. Offen
 
 - [x] Erste echte Aufnahme mit Whisper und Claude auf dem Server, iPhone, 31.12.2026
-- [ ] Probe der Illustrationen auf dem Server, danach Schalter einschalten
+- [x] Einkaufsliste ohne Netz und PDF auf dem iPhone, 31.12.2026
+- [ ] Illustrationen nachbessern (2.1.1), Probe wiederholen, danach Schalter einschalten
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen
   Funktion
 - [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026
