@@ -272,7 +272,7 @@ expect "old data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf"
 expect "old photo is back" "$(media "$photo.webp" photos/after.webp)" 200
 expect "in both sizes" "$(media "$photo-klein.webp")" 200
 expect "it is the same" "$(cmp photos/before.webp photos/after.webp && echo same)" same
-expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes")" "$photo"
+expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes WHERE id = '$recipe'")" "$photo"
 expect "the later photo is gone" "$(media "$later.webp")" 404
 
 expect "the original is back" "$(original photos/restored.webp) $(cmp photos/original.webp photos/restored.webp && echo same)" "200 same"

@@ -21,6 +21,8 @@ async function expectUsableEverywhere(page: Page) {
 test('a recipe without a photo gets a painted picture once an admin wants that', async ({ page, browser, baseURL }, { project }) => {
   // There is only one switch for all, the projects would turn it off for each other.
   test.skip(project.name !== 'hochkant');
+  // The recipes of all other tests are painted first.
+  test.slow();
   const name = `Lasagne ${Math.random().toString(36).slice(2, 8)}`;
   await write(page, name);
   const address = page.url();
