@@ -11,6 +11,7 @@ import {
   verifyPassword,
 } from './passwords.ts';
 import { Images } from './images.ts';
+import { McpKeys } from './mcp-keys.ts';
 import { Recipes } from './recipes.ts';
 import { Sessions } from './sessions.ts';
 import { LoginThrottle } from './throttle.ts';
@@ -56,6 +57,7 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
   const sessions = new Sessions(db, now);
   const recipes = new Recipes(db, now);
   const images = new Images(db, dataDir, now);
+  const mcpKeys = new McpKeys(db, now);
   const throttle = new LoginThrottle(now);
   const api = Router();
 
@@ -184,6 +186,19 @@ export function createApi({ db, dataDir, origin, now = Date.now }: ApiOptions): 
 
   api.get('/tags', (_req, res) => {
     res.json(recipes.tags());
+  });
+
+  api.get('/mcp-keys', (_req, res) => {
+    res.json(mcpKeys.list(currentUser(res)));
+  });
+
+  api.post('/mcp-keys', (req, res) => {
+    res.status(201).json(mcpKeys.create(currentUser(res), req.body.name));
+  });
+
+  api.delete('/mcp-keys/:id', (req, res) => {
+    mcpKeys.revoke(currentUser(res), req.params.id);
+    res.status(204).end();
   });
 
   api.use('/admin', createAdminApi(users, sessions, recipes));

@@ -71,8 +71,11 @@ export class Images {
     this.#now = now;
   }
 
-  /** Returns the id of the new image, or nothing if the phone gave up meanwhile. */
-  async add(req: Request, user: User): Promise<string | undefined> {
+  /**
+   * Returns the id of the new image, or nothing if the phone gave up meanwhile. Working on
+   * a photo takes a while, so "confirm" can check the permission again right before saving.
+   */
+  async add(req: Request, user: User, confirm = () => {}): Promise<string | undefined> {
     fs.mkdirSync(this.#uploads, { recursive: true });
     const upload = path.join(this.#uploads, randomUUID());
     const [full, small] = [`${upload}-full`, `${upload}-small`];
@@ -81,7 +84,10 @@ export class Images {
       return await oneAtATime(async () => {
         if (req.socket.destroyed) return undefined;
         await convert(upload, full, small);
-        return this.#save(full, small, user);
+        return this.#db.transaction(() => {
+          confirm();
+          return this.#save(full, small, user);
+        })();
       });
     } finally {
       for (const file of [upload, full, small]) fs.rmSync(file, { force: true });

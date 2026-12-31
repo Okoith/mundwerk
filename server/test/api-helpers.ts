@@ -35,7 +35,7 @@ interface AccountOptions {
 export async function startApi(t: TestContext) {
   const dataDir = tempDir(t);
   const { db } = openDatabase(dataDir, config.migrationsDir);
-  const clientDir = writeFiles(tempDir(t), { 'index.html': '' });
+  const clientDir = writeFiles(tempDir(t), { 'index.html': '<title>Mundwerk</title>' });
   const clock = { time: Date.UTC(2026, 0, 1) };
   const server = createApp({ db, dataDir, clientDir, origin: ORIGIN, now: () => clock.time }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));

@@ -86,6 +86,11 @@ export class Recipes {
     return this.#describe(row, user);
   }
 
+  /** Regardless of case, for the question whether a recipe already exists. */
+  byTitle(title: string): RecipeSummary[] {
+    return this.list().filter((recipe) => textKey(recipe.title) === textKey(title));
+  }
+
   tags(): string[] {
     return this.#db
       .prepare<[], string>(

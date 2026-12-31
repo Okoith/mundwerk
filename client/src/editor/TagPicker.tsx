@@ -1,10 +1,7 @@
 import { useState } from 'react';
-import { LIMITS, textKey } from '../../../shared/recipe.ts';
+import { LIMITS, SUGGESTED_TAGS, textKey } from '../../../shared/recipe.ts';
 import { inputLook } from '../components/fields.tsx';
 import { useLoad } from '../useLoad.ts';
-
-// From the design, so that the first recipe already has something to choose from.
-const SUGGESTIONS = ['Vegetarisch', 'Schnell', 'Asia', 'Heißluftfritteuse', 'Klassiker'];
 
 export function TagPicker({ selected, onChange }: { selected: string[]; onChange(tags: string[]): void }) {
   // Without an answer the suggestions remain, and the server recognises known names.
@@ -13,7 +10,7 @@ export function TagPicker({ selected, onChange }: { selected: string[]; onChange
   const [created, setCreated] = useState<string[]>([]);
 
   const all = new Map<string, string>();
-  for (const tag of [...known, ...SUGGESTIONS, ...selected, ...created]) {
+  for (const tag of [...known, ...SUGGESTED_TAGS, ...selected, ...created]) {
     if (!all.has(textKey(tag))) all.set(textKey(tag), tag);
   }
   const keys = new Set(selected.map(textKey));
