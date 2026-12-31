@@ -27,6 +27,15 @@ export function useStepDetails({ ingredients, steps }: Recipe): StepDetails[] {
   return useMemo(() => describeSteps(ingredients, steps, words), [ingredients, steps, words]);
 }
 
+/** What a step needs, with the amounts for the chosen portions as far as they are known. */
+export function neededFor({ ingredients }: StepDetails, recipe: Recipe, portions: number): { index: number; amount: string; name: string }[] {
+  return ingredients.map(({ index, showAmount, share }) => {
+    const ingredient = recipe.ingredients[index]!;
+    const hasAmount = showAmount && ingredient.amount !== null;
+    return { index, name: ingredient.name, amount: hasAmount ? formatAmount(scale(ingredient, recipe.basePortions, portions, share)) : '' };
+  });
+}
+
 interface StepExtrasProps {
   label: string;
   details: StepDetails;
@@ -35,23 +44,20 @@ interface StepExtrasProps {
 }
 
 /** Ingredients and times below a step. */
-export function StepExtras({ label, details: { ingredients, durations }, recipe, portions }: StepExtrasProps) {
+export function StepExtras({ label, details, recipe, portions }: StepExtrasProps) {
+  const { ingredients, durations } = details;
   if (ingredients.length === 0 && durations.length === 0) return null;
   const look = 'flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[15px] leading-snug';
   return (
     <ul aria-label={label} className="mt-2.5 flex flex-wrap gap-1.5">
-      {ingredients.map(({ index, showAmount, share }) => {
-        const ingredient = recipe.ingredients[index]!;
-        const hasAmount = showAmount && ingredient.amount !== null;
-        return (
-          <li key={index} className={`${look} bg-creme`}>
-            <span className="min-w-0 wrap-anywhere hyphens-auto">
-              {hasAmount && <b className="font-extrabold">{formatAmount(scale(ingredient, recipe.basePortions, portions, share))} </b>}
-              {ingredient.name}
-            </span>
-          </li>
-        );
-      })}
+      {neededFor(details, recipe, portions).map(({ index, amount, name }) => (
+        <li key={index} className={`${look} bg-creme`}>
+          <span className="min-w-0 wrap-anywhere hyphens-auto">
+            {amount && <b className="font-extrabold">{amount} </b>}
+            {name}
+          </span>
+        </li>
+      ))}
       {durations.map(({ text }) => (
         <li key={text} className={`${look} bg-kuerbis-hell font-bold text-espresso`}>
           <ClockIcon size={16} />

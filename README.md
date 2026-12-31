@@ -2,10 +2,10 @@
 
 Rezepte-App für die Familie: Du erzählst dein Rezept, Mundwerk schreibt es auf.
 
-**Stand:** Version 2.1.1 (Stufe 1.8 und der erste Teil von Stufe 2). Rezepte einsprechen oder mit
-Fotos aufschreiben, ansehen, umrechnen, suchen und merken geht, auch aus dem Chat mit Claude. Dazu
-gemalte Bilder, eine Einkaufsliste, die auch ohne Netz funktioniert, und Rezepte als PDF.
-Kochmodus und eigene Varianten fehlen noch.
+**Stand:** Version 2.3.0 (Stufe 1 und 2 vollständig). Rezepte einsprechen, von einer Seite abfotografieren
+oder aufschreiben, ansehen, umrechnen, suchen und merken geht, auch aus dem Chat mit Claude. Dazu
+gemalte Bilder, eine Einkaufsliste, die auch ohne Netz funktioniert, Rezepte als PDF und ein Kochmodus mit
+Timern. Eigene Varianten fehlen noch.
 
 - [SPEC.md](SPEC.md): Funktionen, Datenmodell, Baustufen
 - [CLAUDE.md](CLAUDE.md): Regeln für die Arbeit am Code

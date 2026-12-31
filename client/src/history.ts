@@ -29,11 +29,22 @@ export function usePageMemory(main: RefObject<HTMLElement | null>): void {
   }, [key, pathname]);
 }
 
+export function scrollToTop(page: HTMLElement | null): void {
+  const isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  page?.scrollTo({ top: 0, behavior: isCalm ? 'instant' : 'smooth' });
+}
+
 const LISTS: Record<string, string> = {
   '/': 'Zurück zum Start',
   '/suche': 'Zurück zur Suche',
   '/gemerkt': 'Zurück zu Gemerkt',
 };
+
+/** Back to the page this one was opened from, or there anew after a restart. */
+export function useReturnTo(path: string): () => void {
+  const navigate = useNavigate();
+  return () => void (visited[currentIndex() - 1] === path ? navigate(-1) : navigate(path, { replace: true }));
+}
 
 /** The way back to the list someone came from, with search, filter and position. */
 export function useWayBack(): { label: string; goBack?: () => void } {

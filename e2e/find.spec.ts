@@ -137,9 +137,70 @@ test('categories in the search, alone and together with text', async ({ page }) 
   await page.getByRole('button', { name: 'In allen Kategorien suchen' }).click();
   await expect(chip('Alle')).toHaveAttribute('aria-pressed', 'true');
 
-  // The menu starts again.
+  // From another page the menu starts again.
+  await page.getByRole('link', { name: 'Gemerkt', exact: true }).click();
   await page.getByRole('link', { name: 'Suche', exact: true }).click();
   await expect(field(page)).toHaveValue('');
+});
+
+const position = (page: Page) => main(page).evaluate((element) => element.scrollTop);
+const scrollDown = async (page: Page) => {
+  await main(page).evaluate((element) => element.scrollTo(0, 250));
+  await expect.poll(() => position(page)).toBeGreaterThan(100);
+};
+
+test('the open page of the menu scrolls to the top and keeps search and categories', async ({ page }) => {
+  await page.goto('/');
+  const [word, tag] = [unique(), unique()];
+  for (let number = 1; number <= 7; number += 1) {
+    const id = await addRecipe(page, `${word} ${number}`, { tags: [tag], ingredients: ['Mehl', 'Zucker', 'Salz', 'Eier', 'Milch', 'Butter'].map((name) => `${word}${name}`) });
+    await page.evaluate(async (id) => {
+      await fetch(`/api/favorites/${id}`, { method: 'PUT' });
+      await fetch(`/api/shopping/recipes/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{"portions":4}' });
+    }, id);
+  }
+  const menu = (name: string | RegExp) => page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('link', { name });
+
+  await page.goto(`/suche?q=${word}&kategorie=${tag}`);
+  await expect(cards(page)).toHaveCount(7);
+  await scrollDown(page);
+  await menu('Suche').click();
+  await expect.poll(() => position(page)).toBe(0);
+  await expect(field(page)).toHaveValue(word);
+  await expect(page).toHaveURL(`/suche?q=${word}&kategorie=${tag}`);
+  await expect(cards(page)).toHaveCount(7);
+
+  await page.goto(`/?kategorie=${tag}`);
+  await expect(cards(page)).toHaveCount(7);
+  await scrollDown(page);
+  await menu('Start').click();
+  await expect.poll(() => position(page)).toBe(0);
+  await expect(page).toHaveURL(`/?kategorie=${tag}`);
+
+  for (const [path, name] of [['/einkauf', /^Einkauf/], ['/gemerkt', 'Gemerkt']] as const) {
+    await page.goto(path);
+    await expect(page.getByText(path === '/einkauf' ? `${word}Zucker` : `${word} 7`).first()).toBeVisible();
+    await scrollDown(page);
+    await menu(name).click();
+    await expect.poll(() => position(page)).toBe(0);
+    await expect(page).toHaveURL(path);
+  }
+});
+
+test('without animations for those who do not want them', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const word = unique();
+  for (let number = 1; number <= 6; number += 1) await addRecipe(page, `${word} ${number}`);
+  await page.goto(`/suche?q=${word}`);
+  await expect(cards(page)).toHaveCount(6);
+  await scrollDown(page);
+  // Within the same task, an animation would have moved nothing yet.
+  const after = await page.evaluate(() => {
+    document.querySelector<HTMLElement>('nav a[href="/suche"]')!.click();
+    return document.querySelector('main')!.scrollTop;
+  });
+  expect(after).toBe(0);
 });
 
 test('mark a recipe and find it again', async ({ page }) => {

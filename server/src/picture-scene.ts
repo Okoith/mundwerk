@@ -2,7 +2,7 @@
 // a drawing: only names and numbers from the lists below get in here, anything else is
 // refused. The same scene always gives the same picture.
 import { createHash } from 'node:crypto';
-import { type Area, COVERS, type CoverName, MAINS, type MainName, scatter } from './picture-parts.ts';
+import { type Area, COVERS, type CoverName, MAINS, type Main, type MainName, scatter } from './picture-parts.ts';
 import { PIECES, type Piece, type PieceName, type Random, box, circle, line, n, oneOf, oval, path } from './picture-pieces.ts';
 import { DISHES, DISH_TONES, type DishTone, GROUNDS, GROUND_TONES, type GroundTone, TONES, TONE_NAMES, type ToneName } from './picture-tones.ts';
 
@@ -421,8 +421,12 @@ export function arrange(scene: Scene): { svg: string; spots: Spot[][]; top: Area
   const isStew = isSoup(scene);
   const thinner = isStew ? thinning(scene, area) : 1;
   let top: { area: Area; rim: Area } | undefined;
+  let isCut = false;
   const layers = scene.layers.map((layer): Drawing => {
     const { block } = layer;
+    // A second set of lines would cross the ones that are there.
+    if (block === 'cuts' && isCut) return { body: '', spots: [] };
+    if (block in MAINS && (MAINS[block as MainName] as Main).isCut) isCut = true;
     // The top of a pizza ends before its edge, so there is no edge left to keep free.
     if (top && layer.place === 'inner') layer = { ...layer, place: 'all' };
     if (block in COVERS) {

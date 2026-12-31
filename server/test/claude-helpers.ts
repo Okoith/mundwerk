@@ -23,7 +23,9 @@ export interface FakeRequest {
   model: string;
   system: string;
   max_tokens: number;
+  /** The text alone. Photos are in `images`, as they were sent. */
   messages: { role: string; content: string }[];
+  images: { media_type: string; data: string }[];
   output_config: { effort: string; format: { type: string; schema: Record<string, any> } };
 }
 
@@ -59,7 +61,12 @@ export async function sendAnswer(res: http.ServerResponse, answer: FakeAnswer): 
 export async function readRequest(req: http.IncomingMessage): Promise<FakeRequest> {
   let body = '';
   for await (const chunk of req.setEncoding('utf8')) body += chunk;
-  return { key: req.headers.authorization?.replace('Bearer ', ''), ...JSON.parse(body) };
+  const request = JSON.parse(body);
+  const blocks: { type: string; text?: string; source?: FakeRequest['images'][number] }[] = request.messages.flatMap(({ content }: { content: unknown }) => (Array.isArray(content) ? content : []));
+  for (const message of request.messages) {
+    if (Array.isArray(message.content)) message.content = blocks.map(({ text }) => text ?? '').join('');
+  }
+  return { key: req.headers.authorization?.replace('Bearer ', ''), ...request, images: blocks.flatMap(({ source }) => source ?? []) };
 }
 
 /** Takes the place of the paid API. Set "answer" to what the next calls get. */
@@ -113,6 +120,43 @@ export const heardRecipe = (changes: object = {}) => ({
     },
   ],
   corrections: [{ heard: 'Oliven', understood: 'Olivenöl' }],
+  questions: [],
+  ...changes,
+});
+
+/** An invented page, written down as Claude would do it. */
+export const PAGE = `Mondfladen
+Für 4 Personen
+250 g Mondmehl
+½ TL Sternensalz
+2 cups Buttermilch
+1 Tasse (240 ml) Wasser
+2[unleserlich] g Nebelzucker
+etwas Öl
+Den Teig verkneten und 1 Stunde ruhen lassen.
+Bei 180 °C 20-25 Min. backen. [unleserlich] servieren.`;
+
+export const pageRecipe = (changes: object = {}) => ({
+  pages: [PAGE],
+  recipes: ['Mondfladen'],
+  title: 'Mondfladen',
+  titleWasSaid: true,
+  description: null,
+  minutes: null,
+  portions: { value: 4, quote: 'Für 4 Personen' },
+  tags: [],
+  ingredients: [
+    { name: 'Mondmehl', amount: 250, unit: 'g', quote: '250 g Mondmehl' },
+    { name: 'Sternensalz', amount: 0.5, unit: 'TL', quote: '½ TL Sternensalz' },
+    { name: 'Buttermilch', amount: 480, unit: 'ml', quote: '2 cups Buttermilch' },
+    { name: 'Wasser', amount: 240, unit: 'ml', quote: '1 Tasse (240 ml) Wasser' },
+    { name: 'Nebelzucker', amount: 2, unit: 'g', quote: '2[unleserlich] g Nebelzucker' },
+    { name: 'Öl', amount: null, unit: 'g', quote: 'etwas Öl' },
+  ],
+  steps: [
+    { text: 'Den Teig kneten und 60 Minuten ruhen lassen.', quote: 'Den Teig verkneten und 1 Stunde ruhen lassen.', ingredients: [{ index: 0, share: 1 }] },
+    { text: 'Bei 180 °C 20 bis 25 Minuten backen.', quote: 'Bei 180 °C 20-25 Min. backen.', ingredients: [] },
+  ],
   questions: [],
   ...changes,
 });

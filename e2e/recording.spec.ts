@@ -186,7 +186,7 @@ test('a call pauses the recording, and it goes on afterwards', async ({ page }) 
 });
 
 const draft = {
-  id: 'd', status: 'transcribing', isWaiting: false, title: '', seconds: 102, createdAt: '2026-12-31T10:00:00.000Z',
+  id: 'd', kind: 'recording', photos: [], choices: [], status: 'transcribing', isWaiting: false, title: '', seconds: 102, createdAt: '2026-12-31T10:00:00.000Z',
   error: null, transcript: null, progress: { share: 0.46, remainingSeconds: 27 }, result: null,
 };
 

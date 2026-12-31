@@ -5,6 +5,8 @@ interface QuestionsProps {
   questions: Question[];
   title: string;
   portions: number;
+  /** Read from a photo, nobody said anything. */
+  isWritten?: boolean;
   /** Answered or skipped, either way it does not come back. */
   onDone(question: Question): void;
   /** Leads to the field, for example "title" or the first empty amount. */
@@ -16,7 +18,7 @@ interface QuestionsProps {
 const listing = new Intl.ListFormat('de', { type: 'conjunction' });
 
 /** What Claude could not know. All of it can stay unanswered. */
-export function Questions({ questions, title, portions, onDone, onShow, onHeard }: QuestionsProps) {
+export function Questions({ questions, title, portions, isWritten = false, onDone, onShow, onHeard }: QuestionsProps) {
   if (questions.length === 0) return null;
   return (
     <section aria-label="Rückfragen" className="flex flex-col gap-3">
@@ -29,7 +31,7 @@ export function Questions({ questions, title, portions, onDone, onShow, onHeard 
         switch (question.kind) {
           case 'title':
             return (
-              <Card key="title" text={`Einen Namen hast du nicht gesagt. Passt „${title}“?`}>
+              <Card key="title" text={`${isWritten ? 'Auf dem Foto steht kein Name.' : 'Einen Namen hast du nicht gesagt.'} Passt „${title}“?`}>
                 <Yes onClick={done}>Passt so</Yes>
                 <No onClick={show}>Ändern</No>
               </Card>

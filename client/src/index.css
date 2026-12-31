@@ -82,3 +82,34 @@
     transform: translateX(200%);
   }
 }
+
+/* Cooking mode: always sideways. Held upright it is turned, so it also works with the
+   rotation locked. The distances to notch and home bar turn with it. */
+@utility cook-turn {
+  --cook-start: env(safe-area-inset-left);
+  --cook-end: env(safe-area-inset-right);
+  --cook-top: env(safe-area-inset-top);
+  --cook-bottom: env(safe-area-inset-bottom);
+  container-type: size;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100cqw;
+  height: 100cqh;
+
+  @container (orientation: portrait) {
+    --cook-start: env(safe-area-inset-top);
+    --cook-end: env(safe-area-inset-bottom);
+    --cook-top: env(safe-area-inset-right);
+    --cook-bottom: env(safe-area-inset-left);
+    width: 100cqh;
+    height: 100cqw;
+    transform: translateX(100cqw) rotate(90deg);
+    transform-origin: 0 0;
+  }
+}
+
+/* The largest size, long steps get a smaller one, see useFittingText. */
+@utility cook-text {
+  font-size: clamp(20px, min(8.6cqmin, 4cqmax), 56px);
+}

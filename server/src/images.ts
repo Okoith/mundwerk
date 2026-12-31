@@ -15,7 +15,7 @@ import type { Scene } from './picture-scene.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-const PHOTO = {
+export const PHOTO = {
   maxSize: MAX_PHOTO_SIZE,
   tooLarge: 'Das Foto ist zu groß. Höchstens 15 MB gehen.',
   empty: 'Das Foto kam leer an. Versuch es noch einmal.',
@@ -44,10 +44,10 @@ function checkType(file: string): void {
  * In a process of its own: that one gives back all of its memory. Inside the server it
  * would stay in pieces and grow with every photo until the limit of the container.
  */
-async function convert(source: string, full: string, small: string): Promise<void> {
+export async function convertPhoto(source: string, ...targets: [full: string, small: string] | [readable: string]): Promise<void> {
   checkType(source);
   try {
-    await run(process.execPath, [CONVERTER, source, full, small], { timeout: 60_000, killSignal: 'SIGKILL' });
+    await run(process.execPath, [CONVERTER, source, ...targets], { timeout: 60_000, killSignal: 'SIGKILL' });
   } catch (error) {
     const { code } = error as { code?: unknown };
     if (code === UNREADABLE) {
@@ -83,7 +83,7 @@ export class Images {
       if (!(await receive(req, upload, PHOTO))) return undefined;
       return await oneAtATime(async () => {
         if (req.socket.destroyed) return undefined;
-        await convert(upload, full, small);
+        await convertPhoto(upload, full, small);
         return this.#db.transaction(() => {
           confirm();
           return this.#save(full, small, user.id, 'photo');

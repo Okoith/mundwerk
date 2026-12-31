@@ -205,6 +205,22 @@ for _ in $(seq 60); do
 done
 expect "the same recording works afterwards" "$(docker compose logs whisper | grep -c 'KB: done after')" 2
 
+step "Recipe from a photo"
+page_draft="44444444-4444-4444-8444-444444444444"
+page="55555555-5555-4555-8555-555555555555"
+expect "a page with 48 megapixels is taken" "$(call -o /dev/null -w '%{http_code}' "$app/api/drafts/$page_draft/photos/$page" -H "Content-Type: application/octet-stream" --data-binary @photos/large.jpg)" 201
+expect "and read" "$(call -o /dev/null -w '%{http_code}' "$app/api/drafts/$page_draft/photos" --json "{\"photos\":[\"$page\"]}")" 202
+# Claude cannot be reached from here.
+expect "the draft says that it failed" "$(wait_for "$page_draft" "failed ready")" failed
+expect "the photo is still there" "$(call -o /dev/null -w '%{http_code}' "$app/api/drafts/$page_draft/photos/$page")" 200
+expect "saved with its original" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app/api/recipes/$page_draft" --json '{"baseVersion":null,"keepOriginal":true,"recipe":{
+  "title":"Mondfladen","description":"","minutes":null,"basePortions":4,"tags":[],"coverImageId":null,"ingredients":[],"steps":[]}}')" 200
+original() { call -o "${1:-/dev/null}" -w '%{http_code}' "$app/api/recipes/$page_draft/originals/$page"; }
+expect "the original" "$(original photos/original.webp)" 200
+install -d -o 1000 -g 1000 data/probe-fotos
+cp photos/large.jpg data/probe-fotos/
+expect "the trial prepares the photos in the container" "$(docker compose exec -T app node server/src/probe-photos.ts /data/probe-fotos | grep -c '^large.jpg: .* Token$')" 1
+
 step "Broken Whisper"
 docker compose stop --timeout 2 whisper
 expect "the app goes on" "$(health)" 200
@@ -231,6 +247,8 @@ expect "both migrations applied once" "$(sql "SELECT substr(name, 5) FROM schema
 expect "data survived" "$(sql "SELECT name || ' ' || lid FROM pots")" "Suppentopf Glas"
 
 step "Backup while running"
+mkdir -p data/draft-photos
+echo "not finished" > data/draft-photos/waiting.webp
 sql "UPDATE drafts SET status = 'failed', error = 'listening_died', transcript = NULL WHERE id = '$second_draft'" > /dev/null
 scripts/backup.sh
 first="$(ls backups)"
@@ -247,16 +265,18 @@ second="$(ls backups | tail -n 1)"
 expect "app is still stopped" "$(docker compose ps -q app)" ""
 
 step "Restore the first backup"
-rm -r data/images data/recordings
+rm -r data/images data/recordings data/draft-photos
 scripts/restore.sh "$first" --ja
 expect "health" "$(health)" 200
 expect "old data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf"
 expect "old photo is back" "$(media "$photo.webp" photos/after.webp)" 200
 expect "in both sizes" "$(media "$photo-klein.webp")" 200
 expect "it is the same" "$(cmp photos/before.webp photos/after.webp && echo same)" same
-expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes")" "$photo"
+expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes WHERE id = '$recipe'")" "$photo"
 expect "the later photo is gone" "$(media "$later.webp")" 404
 
+expect "the original is back" "$(original photos/restored.webp) $(cmp photos/original.webp photos/restored.webp && echo same)" "200 same"
+expect "photos of drafts are not in the backup" "$(find backups -path '*draft-photos*' | wc -l)" 0
 expect "recordings are not in the backup" "$(find backups -path '*recordings*' | wc -l)" 0
 expect "the draft is back" "$(draft_state "$second_draft")" failed
 expect "and says that its recording is gone" "$(call "$app/api/drafts/$second_draft" | grep -c 'Die Aufnahme gibt es nicht mehr')" 1

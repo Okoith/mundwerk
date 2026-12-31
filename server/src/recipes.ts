@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { type Unit, fromBase, toBase } from '../../shared/amounts.ts';
 import {
+  type Category,
   type Recipe,
   type RecipeContent,
   type RecipeSummary,
@@ -121,6 +122,64 @@ export class Recipes {
       .pluck()
       .all()
       .sort(collator.compare);
+  }
+
+  /** Every category, also one that only recipes in the trash have. */
+  categories(): Category[] {
+    return this.#db
+      .prepare<[], Category>(
+        `SELECT tags.id, tags.name, count(*) FILTER (WHERE deleted_at IS NULL) AS recipes, count(deleted_at) AS trashed
+         FROM tags JOIN recipe_tags ON tag_id = tags.id JOIN recipes ON recipes.id = recipe_id GROUP BY tags.id`,
+      )
+      .all()
+      .sort((a, b) => collator.compare(a.name, b.name));
+  }
+
+  // The three below leave updated_at alone. Nobody wrote on the recipes, and an editor
+  // that is open somewhere must still be able to save.
+
+  renameCategory(id: string, name: string): void {
+    this.#changeCategory(id, () => {
+      const other = this.#db.prepare<[string, string], string>('SELECT name FROM tags WHERE name_key = ? AND id <> ?').pluck().get(textKey(name), id);
+      if (other !== undefined) throw new HttpError(409, `Die Kategorie „${other}“ gibt es schon.`, { code: 'category_exists' });
+      this.#db.prepare('UPDATE tags SET name = ?, name_key = ? WHERE id = ?').run(name, textKey(name), id);
+    });
+  }
+
+  /** All recipes of the first get the second one, and the first disappears. */
+  mergeCategory(id: string, into: string): void {
+    this.#requireCategory(into);
+    if (id === into) throw new HttpError(400, 'Such dir zum Zusammenlegen eine andere Kategorie aus.');
+    this.#changeCategory(id, () => {
+      this.#db
+        .prepare('INSERT INTO recipe_tags (recipe_id, tag_id) SELECT recipe_id, ? FROM recipe_tags WHERE tag_id = ? ON CONFLICT DO NOTHING')
+        .run(into, id);
+      this.#deleteCategory(id);
+    });
+  }
+
+  removeCategory(id: string): void {
+    this.#changeCategory(id, () => this.#deleteCategory(id));
+  }
+
+  #requireCategory(id: string): void {
+    if (this.#db.prepare('SELECT 1 FROM tags WHERE id = ?').get(id)) return;
+    throw new HttpError(404, 'Diese Kategorie gibt es nicht mehr.', { code: 'category_gone' });
+  }
+
+  #deleteCategory(id: string): void {
+    this.#db.prepare('DELETE FROM recipe_tags WHERE tag_id = ?').run(id);
+    this.#db.prepare('DELETE FROM tags WHERE id = ?').run(id);
+  }
+
+  /** The search has to know the new name for every recipe that had the old one, the trash included. */
+  #changeCategory(id: string, change: () => void): void {
+    this.#db.transaction(() => {
+      this.#requireCategory(id);
+      const affected = this.#db.prepare<[string], string>('SELECT recipe_id FROM recipe_tags WHERE tag_id = ?').pluck().all(id);
+      change();
+      for (const recipeId of affected) this.#index.update(recipeId);
+    })();
   }
 
   /**
@@ -291,6 +350,7 @@ export class Recipes {
       canEdit: mayEdit(user, row),
       illustration: mayEdit(user, row) ? describePicture(row) : null,
       isFavorite: this.#db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND recipe_id = ?').get(user.id, row.id) !== undefined,
+      originals: this.#db.prepare<[string], string>('SELECT id FROM recipe_originals WHERE recipe_id = ? ORDER BY position').pluck().all(row.id),
       ...this.#parts(row.id),
     };
   }

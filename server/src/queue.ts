@@ -32,7 +32,7 @@ interface QueueOptions {
 }
 
 /**
- * Turns recordings into recipes, always one at a time. Every step is noted before it
+ * Turns recordings and photos into recipes, always one at a time. Every step is noted before it
  * begins, so after a restart it simply goes on with the oldest unfinished one.
  */
 export class Queue {
@@ -92,6 +92,7 @@ export class Queue {
   }
 
   async #process(row: DraftRow, signal: AbortSignal): Promise<void> {
+    if (row.kind === 'photos') return this.#read(row, signal);
     const { drafts } = this.#options;
     let { transcript } = row;
     if (!transcript) {
@@ -111,6 +112,24 @@ export class Queue {
     drafts.finish(row.id, result);
   }
 
+  /** There is no way without Claude here, so a missing key is a failure. The photos stay. */
+  async #read(row: DraftRow, signal: AbortSignal): Promise<void> {
+    const { drafts, writer } = this.#options;
+    if (drafts.begin(row.id, 'structuring') > MAX_ATTEMPTS) throw new StageError('interrupted');
+    if (writer.problem) throw new StageError('tidy_key_missing');
+    this.#running!.isPaid = true;
+    if (this.#isStopped) return;
+    if (row.transcript && row.wanted) {
+      const { result } = await writer.fromPhotoText(row.transcript, row.wanted, row.user_id, signal);
+      return drafts.finish(row.id, result);
+    }
+    const files = drafts.photoPaths(row);
+    if (files.length === 0 || !files.every((file) => fs.existsSync(file))) throw new StageError('recording_gone');
+    const { transcript, choices, result } = (await writer.fromPhotos(files.map((file) => fs.readFileSync(file)), row.user_id, signal)).result;
+    if (result) drafts.finish(row.id, result, transcript);
+    else drafts.ask(row.id, transcript, choices);
+  }
+
   async #listen(row: DraftRow, signal: AbortSignal): Promise<string> {
     const { drafts, settings, transcribers, wordList, pause = 10_000 } = this.#options;
     const file = drafts.audioPath(row);
@@ -118,7 +137,7 @@ export class Queue {
     const hotwords = settings.get('useWordList') ? wordList : '';
     for (let attempt = 1; ; attempt += 1) {
       try {
-        const { text } = await transcribers[row.service].transcribe(file, {
+        const { text } = await transcribers[row.service!].transcribe(file, {
           hotwords,
           signal,
           onProgress: (progress) => drafts.setProgress(row.id, progress),

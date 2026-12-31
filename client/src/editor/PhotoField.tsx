@@ -91,14 +91,16 @@ interface PickButtonsProps {
   label: string;
   text: string;
   look?: 'dark' | 'quiet';
+  /** Several at once from the gallery. Each of them is handed over on its own. */
+  multiple?: boolean;
   onPick(file: File): void;
 }
 
 /** One button, or two where the browser does not ask for camera or gallery itself. */
-export function PickButtons({ label, text, look = 'quiet', onPick }: PickButtonsProps) {
+export function PickButtons({ label, text, look = 'quiet', multiple = false, onPick }: PickButtonsProps) {
   return (
     <>
-      <PickButton label={label} look={look} onPick={onPick}>
+      <PickButton label={label} look={look} multiple={multiple} onPick={onPick}>
         {isAndroid ? <PictureIcon size={20} /> : <CameraIcon size={20} />}
         {text}
       </PickButton>
@@ -117,7 +119,7 @@ const looks = {
   quiet: 'bg-salbei text-oliv-dunkel',
 };
 
-function PickButton({ label, look, camera, onPick, children }: Omit<PickButtonsProps, 'text' | 'look'> & { look: 'dark' | 'quiet'; camera?: boolean; children: ReactNode }) {
+function PickButton({ label, look, camera, multiple = false, onPick, children }: Omit<PickButtonsProps, 'text' | 'look'> & { look: 'dark' | 'quiet'; camera?: boolean; children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -130,12 +132,13 @@ function PickButton({ label, look, camera, onPick, children }: Omit<PickButtonsP
         hidden
         aria-hidden="true"
         accept={accept}
+        multiple={multiple}
         capture={camera ? 'environment' : undefined}
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = [...(event.target.files ?? [])];
           // Otherwise choosing the same photo again would not count as a change.
           event.target.value = '';
-          if (file) onPick(file);
+          for (const file of files) onPick(file);
         }}
       />
     </>

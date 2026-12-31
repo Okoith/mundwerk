@@ -13,16 +13,13 @@ import { Claude } from './claude.ts';
 import { config, readIngredientNames } from './config.ts';
 import { openDatabase } from './db.ts';
 import { StageError } from './errors.ts';
+import { type Outcome, costLine, printRecipe } from './probe-print.ts';
 import { RecipeWriter, type Written } from './recipe-writer.ts';
 import { Recipes } from './recipes.ts';
 import { Settings } from './settings.ts';
 import { describeFailure } from './stage-messages.ts';
 import { Usage } from './usage.ts';
 
-interface Outcome {
-  recipe: RecipeContent;
-  questions: Question[];
-}
 type Check = [string, (outcome: Outcome) => boolean];
 
 const amountOf = ({ recipe }: Outcome, name: RegExp) => {
@@ -110,20 +107,6 @@ const trials: { name: string; source: string; run(): Promise<Written<Outcome>>; 
   },
 ];
 
-function print({ recipe, questions }: Outcome): void {
-  console.log(`\nErgebnis: ${recipe.title}, ${recipe.basePortions} Portionen, ${recipe.minutes ?? '?'} Minuten, Kategorien: ${recipe.tags.join(', ') || 'keine'}`);
-  if (recipe.description) console.log(`Beschreibung: ${recipe.description}`);
-  for (const ingredient of recipe.ingredients) console.log(`  - ${ingredient.amount === null ? '(offen)' : formatAmount(ingredient)} ${ingredient.name}`);
-  recipe.steps.forEach(({ text, ingredients }, index) => {
-    const needs = ingredients.map((need) => `${recipe.ingredients[need.index]!.name}${need.share === null ? '' : ` ${Math.round(need.share * 100)} %`}`);
-    console.log(`  ${index + 1}. ${text}${needs.length > 0 ? ` [${needs.join(', ')}]` : ''}`);
-  });
-  for (const question of questions) {
-    const text = { amounts: () => `Mengen fehlen: ${'names' in question && question.names.join(', ')}`, portions: () => 'Portionen?', title: () => 'Name?', misheard: () => 'heard' in question && `„${question.heard}“ als „${question.understood}“ verstanden`, open: () => 'text' in question && question.text }[question.kind]();
-    console.log(`  ? ${text}`);
-  }
-}
-
 if (writer.problem) {
   console.log(`Das geht noch nicht. ${writer.problem}`);
   process.exitCode = 1;
@@ -135,8 +118,8 @@ if (writer.problem) {
     try {
       const { result, answer } = await run();
       total += answer.cost;
-      print(result);
-      console.log(`\n${answer.tokens.input} Token hinein, ${answer.tokens.output} heraus, ${(answer.cost / 1e6).toFixed(4)} $, ${(answer.milliseconds / 1000).toFixed(1)} s`);
+      printRecipe(result);
+      console.log(costLine(answer));
       for (const [what, isFine] of checks) console.log(`${isFine(result) ? '✓' : '✗'} ${what}`);
     } catch (error) {
       if (!(error instanceof StageError)) throw error;

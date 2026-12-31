@@ -1,5 +1,6 @@
 import Anthropic, { APIConnectionError, APIError } from '@anthropic-ai/sdk';
 import { StageError } from './errors.ts';
+import { MAX_IMAGE_TOKENS } from './photo-limits.ts';
 import { PRICED_MODELS, costOf } from './prices.ts';
 import type { Purpose, Tokens, Usage } from './usage.ts';
 
@@ -17,8 +18,12 @@ export interface Request {
   system: string;
   /** What it is about, as data. */
   content: string;
+  /** Photos in WebP, as large as they can be read. They go before the text. */
+  images?: Buffer[];
   schema: Record<string, unknown>;
   maxTokens: number;
+  /** In ms, if it may take longer than usual. */
+  timeLimit?: number;
   signal?: AbortSignal | undefined;
 }
 
@@ -94,8 +99,9 @@ export class Claude {
   }
 
   /** The most a call can cost. German has about three characters per token, two is on the safe side. */
-  maxCost({ system, content, schema, maxTokens }: Pick<Request, 'system' | 'content' | 'schema' | 'maxTokens'>): number {
-    return costOf(this.model, { input: Math.ceil((system.length + content.length + JSON.stringify(schema).length) / 2) + 1000, output: maxTokens });
+  maxCost({ system, content, images = [], schema, maxTokens }: Pick<Request, 'system' | 'content' | 'images' | 'schema' | 'maxTokens'>): number {
+    const text = Math.ceil((system.length + content.length + JSON.stringify(schema).length) / 2) + 1000;
+    return costOf(this.model, { input: text + images.length * MAX_IMAGE_TOKENS, output: maxTokens });
   }
 
   async ask(request: Request): Promise<Answer> {
@@ -104,7 +110,7 @@ export class Claude {
     const entry = this.#usage.begin(request.userId, request.purpose, this.model, this.maxCost(request), request.isAutomatic);
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
-    const late = AbortSignal.timeout(this.#timeLimit);
+    const late = AbortSignal.timeout(request.timeLimit ?? this.#timeLimit);
     const signal = request.signal ? AbortSignal.any([request.signal, late]) : late;
     /** From here on it costs something, even if the answer never arrives. */
     let hasBegun = false;
@@ -150,7 +156,11 @@ export class Claude {
     return { data, tokens, cost, milliseconds, reject: (code) => this.#usage.reject(entry, code) };
   }
 
-  async #send(client: Anthropic, { system, content, schema, maxTokens }: Request, signal: AbortSignal, onBegin: () => void): Promise<Anthropic.Message> {
+  async #send(client: Anthropic, { system, content, images = [], schema, maxTokens }: Request, signal: AbortSignal, onBegin: () => void): Promise<Anthropic.Message> {
+    const photos = images.map((image) => ({
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: 'image/webp' as const, data: image.toString('base64') },
+    }));
     let hasBegun = false;
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -160,7 +170,7 @@ export class Claude {
             model: this.model,
             max_tokens: maxTokens,
             system,
-            messages: [{ role: 'user', content }],
+            messages: [{ role: 'user', content: photos.length > 0 ? [...photos, { type: 'text', text: content }] : content }],
             output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
           },
           { signal },

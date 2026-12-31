@@ -15,11 +15,13 @@ interface StepRowsProps {
   onChange(rows: StepRow[]): void;
   onRemove(index: number): void;
   uploads: Uploads;
+  /** The quotes come from a photo, nobody said them. */
+  isWritten?: boolean;
   onPickPhoto(key: string, file: File): void;
   onRemovePhoto(key: string): void;
 }
 
-export function StepRows({ rows, ingredients, onChange, onRemove, uploads, onPickPhoto, onRemovePhoto }: StepRowsProps) {
+export function StepRows({ rows, ingredients, onChange, onRemove, uploads, isWritten = false, onPickPhoto, onRemovePhoto }: StepRowsProps) {
   const list = useRef<HTMLOListElement>(null);
   const [moved, setMoved] = useState('');
 
@@ -113,7 +115,7 @@ export function StepRows({ rows, ingredients, onChange, onRemove, uploads, onPic
               )}
               {quote && (
                 <blockquote className="mt-1.5 mb-1 rounded-xl bg-salbei px-3 py-2 text-[15px] wrap-anywhere text-oliv-dunkel">
-                  <span className="sr-only">Das hast du gesagt: </span>„{quote}“
+                  <span className="sr-only">{isWritten ? 'So steht es auf dem Foto' : 'Das hast du gesagt'}: </span>„{quote}“
                 </blockquote>
               )}
               <GrowingText

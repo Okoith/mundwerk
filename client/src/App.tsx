@@ -5,6 +5,10 @@ import { ToastProvider } from './components/Toast.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { ClaudePage } from './pages/ClaudePage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
+import { CookingBar } from './components/CookingBar.tsx';
+import { openCooking } from './cooking/store.ts';
+import { CookingPage } from './pages/CookingPage.tsx';
+import { CategoriesPage } from './pages/CategoriesPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
@@ -14,6 +18,7 @@ import { LoginPage } from './pages/LoginPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
+import { PhotographPage } from './pages/PhotographPage.tsx';
 import { PicturesPage } from './pages/PicturesPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
 import { RecordPage } from './pages/RecordPage.tsx';
@@ -25,7 +30,7 @@ import { TrashPage } from './pages/TrashPage.tsx';
 import { UsagePage } from './pages/UsagePage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
-import { usePageMemory } from './history.ts';
+import { scrollToTop, usePageMemory } from './history.ts';
 import { useSessionState } from './session.tsx';
 import { useKeyboardSpace } from './keyboard.ts';
 import { useSynchronisation } from './shopping/useSynchronisation.ts';
@@ -61,19 +66,29 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
   usePageMemory(main);
   // Before the first list is shown to another person.
   useState(forgetLists);
+  useState(() => openCooking(userId));
+  const isCooking = /^\/rezepte\/[^/]+\/kochen$/.test(pathname);
   // Recording and editor fill the screen and have their own buttons at the bottom.
-  const editing = /^\/(neu(\/schreiben)?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
-  if (isOffline && pathname !== '/einkauf') return <OfflinePage hasList />;
+  const editing = /^\/(neu(\/(schreiben|fotos))?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
+  if (isOffline && pathname !== '/einkauf' && !isCooking) return <OfflinePage hasList />;
   return (
     <ToastProvider>
       <div ref={shell} className="[container-type:size] relative flex h-dvh flex-col">
-        {editing ? (
+        {isCooking ? (
           <Routes>
-            <Route path="/neu" element={<RecordPage />} />
-            <Route path="/neu/schreiben" element={<NewRecipePage />} />
-            <Route path="/entwurf/:id" element={<DraftPage />} />
-            <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
+            <Route path="/rezepte/:id/kochen" element={<CookingPage />} />
           </Routes>
+        ) : editing ? (
+          <>
+            <Routes>
+              <Route path="/neu" element={<RecordPage />} />
+              <Route path="/neu/schreiben" element={<NewRecipePage />} />
+              <Route path="/neu/fotos" element={<PhotographPage />} />
+              <Route path="/entwurf/:id" element={<DraftPage />} />
+              <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
+            </Routes>
+            <CookingBar onlyRinging />
+          </>
         ) : (
           <>
             {/* The key gives every page its own scroll position, see history.ts. */}
@@ -94,6 +109,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                     <Route path="/verwaltung/spracherkennung" element={<SpeechPage />} />
                     <Route path="/verwaltung/bilder" element={<PicturesPage />} />
                     <Route path="/verwaltung/ki-verbrauch" element={<UsagePage />} />
+                    <Route path="/verwaltung/kategorien" element={<CategoriesPage />} />
                     <Route path="/verwaltung/papierkorb" element={<TrashPage />} />
                     <Route path="/verwaltung/benutzer" element={<UsersPage />} />
                     <Route path="/verwaltung/benutzer/neu" element={<NewUserPage />} />
@@ -112,7 +128,8 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 />
               </Routes>
             </main>
-            <Navigation />
+            <CookingBar />
+            <Navigation onTop={() => scrollToTop(main.current)} />
           </>
         )}
       </div>

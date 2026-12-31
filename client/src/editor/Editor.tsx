@@ -45,14 +45,16 @@ interface EditorProps {
   savedText: string;
   discardText: string;
   canDelete?: boolean;
-  /** Only for a recipe that was told: removes the draft and its recording on the server. */
+  /** Only for a recipe that was told or photographed: removes the draft on the server. */
   onDiscardDraft?: (() => Promise<void>) | undefined;
+  /** It was read from photos. Then saving asks whether they stay with the recipe. */
+  isPhotographed?: boolean;
   /** Field whose photo the person came for, "cover" or "step-1". */
   photoPlace?: string | undefined;
 }
 
 type Decision =
-  | { kind: 'discard' | 'delete' | 'gone' | 'retell' }
+  | { kind: 'discard' | 'delete' | 'gone' | 'retell' | 'original' }
   /** Someone else saved in the meantime. */
   | { kind: 'conflict'; current: Recipe };
 
@@ -70,7 +72,7 @@ export const COVER = 'cover';
  * The one editor for every way to a recipe. It knows nothing about where the content
  * comes from: that is up to "start" and "store".
  */
-export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, onDiscardDraft, photoPlace }: EditorProps) {
+export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, onDiscardDraft, isPhotographed = false, photoPlace }: EditorProps) {
   const [restored] = useState(() => store.load());
   // Outside of React's state, because saving must see the very last keystroke.
   const draft = useRef<Draft>(restored ?? { questions: [], ...start, sent: [], tidyId: null });
@@ -86,6 +88,8 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   /** "Speichern" was tapped while photos were still on their way. */
   const [waiting, setWaiting] = useState(false);
   const [question, setQuestion] = useState<Decision>();
+  /** What someone said about the photos of the page, for this attempt to save. */
+  const keepOriginal = useRef<boolean>(undefined);
   const [wrongField, setWrongField] = useState('');
   const [removed, setRemoved] = useState<Removed>();
   const { busy, error, setError, run } = useAction();
@@ -296,13 +300,18 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
       setWaiting(true);
       return;
     }
+    if (isPhotographed && keepOriginal.current === undefined) return setQuestion({ kind: 'original' });
     void run(async () => {
       try {
         const earlier = draft.current.sent;
         // Noted before sending: the app may be closed before the answer arrives.
         keep({ sent: [...earlier, recipe].slice(-5) });
         const put = () =>
-          request<Recipe>('PUT', `/recipes/${draft.current.id}`, { baseVersion: draft.current.baseVersion, recipe });
+          request<Recipe>('PUT', `/recipes/${draft.current.id}`, {
+            baseVersion: draft.current.baseVersion,
+            recipe,
+            ...(isPhotographed ? { keepOriginal: keepOriginal.current } : {}),
+          });
         let saved: Recipe;
         try {
           saved = await put();
@@ -451,6 +460,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
             <TagPicker selected={form.tags} onChange={(tags) => change({ tags })} />
             <Questions
               questions={questions}
+              isWritten={isPhotographed}
               title={form.title}
               portions={form.portions}
               onDone={answer}
@@ -476,13 +486,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
 
           <h2 className="mt-7 mb-1 text-[22px]">Schritte</h2>
           <p className="mb-3.5 text-[15px] text-braun-leise">
-            {form.steps.some(({ quote }) => quote) && 'Oben, was du gesagt hast. Darunter, was daraus wurde. '}
+            {form.steps.some(({ quote }) => quote) && `Oben, was ${isPhotographed ? 'auf dem Foto steht' : 'du gesagt hast'}. Darunter, was daraus wurde. `}
             Am Punktegriff ziehen oder mit den Pfeilen verschieben.
           </p>
           <StepRows
             rows={form.steps}
             ingredients={form.ingredients}
             uploads={uploads}
+            isWritten={isPhotographed}
             onPickPhoto={(key, file) => void pickPhoto(key, file)}
             onRemovePhoto={removePhoto}
             onChange={(steps) => change({ steps })}
@@ -542,11 +553,25 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
       </main>
 
       {question ? (
-        <QuestionBar text={questionText(question, discardText)} onStay={() => setQuestion(undefined)}>
+        <QuestionBar text={questionText(question, discardText, isPhotographed)} onStay={() => setQuestion(undefined)}>
           {question.kind === 'discard' && (
             <AnswerButton onClick={() => (onDiscardDraft ? discardDraft(exit, 'Entwurf verworfen.') : leave(exit))}>Verwerfen</AnswerButton>
           )}
-          {question.kind === 'retell' && <AnswerButton onClick={() => discardDraft('/neu')}>Neu erzählen</AnswerButton>}
+          {question.kind === 'retell' && (
+            <AnswerButton onClick={() => discardDraft(isPhotographed ? '/neu/fotos' : '/neu')}>{isPhotographed ? 'Neu fotografieren' : 'Neu erzählen'}</AnswerButton>
+          )}
+          {question.kind === 'original' &&
+            ([true, false] as const).map((isKept) => (
+              <AnswerButton
+                key={String(isKept)}
+                onClick={() => {
+                  keepOriginal.current = isKept;
+                  save();
+                }}
+              >
+                {isKept ? 'Original aufheben' : 'Ohne Original speichern'}
+              </AnswerButton>
+            ))}
           {question.kind === 'delete' && <AnswerButton onClick={remove}>Löschen</AnswerButton>}
           {question.kind === 'gone' && (
             <AnswerButton
@@ -623,9 +648,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                       else leave(exit);
                     }}
                   >
-                    {onDiscardDraft ? 'Neu erzählen' : 'Abbrechen'}
+                    {!onDiscardDraft ? 'Abbrechen' : isPhotographed ? 'Neue Fotos' : 'Neu erzählen'}
                   </Button>
-                  <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
+                  <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting}
+                    onClick={() => {
+                      keepOriginal.current = undefined;
+                      save();
+                    }}
+                  >
                     {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
                   </Button>
                 </div>
@@ -638,12 +668,16 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   );
 }
 
-function questionText(question: Decision, discardText: string): string {
+function questionText(question: Decision, discardText: string, isPhotographed: boolean): string {
   switch (question.kind) {
     case 'discard':
       return discardText;
     case 'retell':
-      return 'Neu erzählen? Dieser Entwurf wird dann mit der Aufnahme verworfen.';
+      return isPhotographed
+        ? 'Neu fotografieren? Dieser Entwurf wird dann mit den Fotos verworfen.'
+        : 'Neu erzählen? Dieser Entwurf wird dann mit der Aufnahme verworfen.';
+    case 'original':
+      return 'Original am Rezept aufheben? Dann können alle in der Familie die Fotos der Seite ansehen. Sonst werden sie jetzt gelöscht.';
     case 'delete':
       return 'Rezept für alle löschen?';
     case 'gone':
