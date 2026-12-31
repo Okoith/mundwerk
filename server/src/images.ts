@@ -10,6 +10,8 @@ import { HttpError } from './errors.ts';
 import { oneAtATime } from './heavy.ts';
 import { imagesPath, uploadsPath } from './paths.ts';
 import { readHead, receive } from './receive.ts';
+import { render } from './painter.ts';
+import type { Scene } from './picture-scene.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -55,7 +57,7 @@ async function convert(source: string, full: string, small: string): Promise<voi
   }
 }
 
-/** Keeps the photos of recipes. Files never change once they are saved. */
+/** Keeps the photos and pictures of recipes. Files never change once they are saved. */
 export class Images {
   readonly #db: Database;
   readonly #dir: string;
@@ -84,7 +86,7 @@ export class Images {
         await convert(upload, full, small);
         return this.#db.transaction(() => {
           confirm();
-          return this.#save(full, small, user);
+          return this.#save(full, small, user.id, 'photo');
         })();
       });
     } finally {
@@ -92,7 +94,22 @@ export class Images {
     }
   }
 
-  #save(full: string, small: string, user: User): string {
+  /** Draws a picture and saves it. "use" runs in the same step and says what it is for. */
+  async addIllustration(scene: Scene, ownerId: string, use: (id: string) => void): Promise<void> {
+    fs.mkdirSync(this.#uploads, { recursive: true });
+    const file = path.join(this.#uploads, randomUUID());
+    const [full, small] = [`${file}-full`, `${file}-small`];
+    try {
+      await oneAtATime(async () => {
+        await render(scene, full, small);
+        this.#db.transaction(() => use(this.#save(full, small, ownerId, 'illustration')))();
+      });
+    } finally {
+      for (const rest of [full, small]) fs.rmSync(rest, { force: true });
+    }
+  }
+
+  #save(full: string, small: string, ownerId: string, kind: 'photo' | 'illustration'): string {
     const id = randomUUID();
     const file = `${id}.webp`;
     // The files go first: the backup copies the database before the images and must
@@ -101,8 +118,8 @@ export class Images {
     fs.renameSync(full, path.join(this.#dir, file));
     const now = new Date(this.#now()).toISOString();
     this.#db
-      .prepare("INSERT INTO images (id, file, kind, owner_id, created_at, unused_since) VALUES (?, ?, 'photo', ?, ?, ?)")
-      .run(id, file, user.id, now, now);
+      .prepare("INSERT INTO images (id, file, kind, owner_id, created_at, unused_since) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(id, file, kind, ownerId, now, now);
     return id;
   }
 
@@ -116,6 +133,7 @@ export class Images {
     const now = this.#now();
     const files = this.#db.transaction(() => {
       const used = `SELECT cover_image_id FROM recipes WHERE cover_image_id IS NOT NULL
+                    UNION SELECT illustration_id FROM recipes WHERE illustration_id IS NOT NULL
                     UNION SELECT image_id FROM steps WHERE image_id IS NOT NULL`;
       this.#db.prepare(`UPDATE images SET unused_since = NULL WHERE unused_since IS NOT NULL AND id IN (${used})`).run();
       this.#db

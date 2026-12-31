@@ -57,8 +57,11 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_recipes**: `user_id`, `recipe_id`, `portions`
 - **shopping_items**: `id` (kommt vom Handy), `user_id`, `text`, `created_at` (eigene Einträge)
 - **shopping_ticks**: `user_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit)
+- **shopping_changes**: `user_id`, `id`, `created_at` (schon angekommene Änderungen eines Handys, 60 Tage)
 - **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
-  `attempts`, `updated_at`
+  `attempts`, `requested_by` (wer „Neu malen" getippt hat, leer bei automatischen), `scene` (die
+  geprüfte Antwort von Claude, damit sie nach einem Neustart nicht noch einmal bezahlt wird),
+  `updated_at`. Ohne Zeile wurde noch nichts versucht
 - **drafts**: `id` (kommt vom Handy und wird die Id des Rezepts, damit nichts doppelt entsteht),
   `user_id`, `status`, `service` (Whisper oder ElevenLabs, beim Anlegen festgelegt),
   `audio_file`, `audio_seconds`, `transcript`, `payload` (JSON), `error`, `attempts`,
@@ -208,16 +211,20 @@ Einträge auf.
 - Die Liste rechnet immer mit dem aktuellen Stand des Rezepts. Kommt ein Rezept in den
   Papierkorb, verschwindet es von der Liste.
 - Oben steht je Rezept eine Karte mit Bild und Portionen. Das Kreuz nimmt es herunter.
+- Höchstens 50 Rezepte. Ein Rezept ohne Zutaten hat den Knopf nicht. Wiederhergestellt aus dem
+  Papierkorb kommt ein Rezept nicht von selbst auf die Liste zurück.
 
 **Zusammenzählen**
 - Je Zutat eine Zeile. Gleich sind Zutaten nur bei gleichem Namen oder wenn
   `daten/zutaten.csv` sie als Mehrzahl oder Synonym kennt. Keine Ähnlichkeitssuche.
+  Ein Synonym, das zu zwei Zutaten gehört, verbindet keine davon.
 - Addiert wird nur bei gleicher Einheit (`g` mit `kg` und `ml` mit `l` gelten als gleich).
   Löffel nur mit der gleichen Einheit, `EL` also nie mit `TL`, `g` oder `ml`. Verschiedene
   Einheiten stehen nebeneinander in der Zeile, zum Beispiel „200 g + 2 EL".
 - Eine Zutat ohne Menge zeigt „etwas". Gibt es daneben eine Menge, steht nur die Menge da.
 - Erst zusammenzählen, dann runden. `Stück`, `Bund`, `Zehe`, `Scheibe`, `Dose` und `Packung`
-  werden aufgerundet. Gerechnet wird nur in `shared/amounts.ts`.
+  werden aufgerundet, alles andere wie im Rezept. Stehen alle Beiträge bei den Portionen ihres
+  Rezepts, bleibt die genaue Summe. Gerechnet wird nur in `shared/amounts.ts`.
 - Wasser erscheint nicht auf der Liste. Mineralwasser schon.
 
 **Eigene Einträge**
@@ -242,6 +249,9 @@ Einträge auf.
   Background Sync, das iPhone kann es nicht. Zweimal senden hat dieselbe Wirkung wie einmal.
 - Auf zwei Geräten gilt je Zeile die Änderung, die zuletzt auf dem Server ankommt. Eine
   Änderung an einer Zeile überschreibt nie andere Zeilen.
+- Rezepte dazunehmen, ihre Portionen ändern, sie herunternehmen und „Liste leeren" brauchen Netz.
+- Startet die App ohne Netz, zeigt sie „Gerade keine Verbindung" mit einem Knopf zur Einkaufsliste.
+  Die übrigen Seiten brauchen Netz.
 - Was auf dem Handy liegt, gehört zum Konto. Beim Abmelden wird es gelöscht. Gibt es noch nicht
   Abgeglichenes, warnt die App vorher.
 
@@ -251,7 +261,8 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 
 - Inhalt: Name, „Von" und Name des Erstellers (auch beim eigenen Rezept, nie „Von dir"),
   Beschreibung, Portionen, Dauer, Zutaten, Schritte, Titelbild und alle Schrittfotos. Was fehlt,
-  hinterlässt keine Lücke. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
+  hinterlässt keine Lücke. Auf Seiten ohne Zutaten nutzen die Schritte die ganze
+  Breite. Smileys kennen die Schriften nicht, sie fallen weg. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
 - Die Mengen gelten für die gerade gewählten Portionen.
 - Titelbild ist das eigene Foto, sonst die Illustration. Ohne beides geht der Kopf über die
   ganze Breite. Den leeren Teller und „Bild wird gerade gemalt" gibt es im PDF nie.
@@ -267,7 +278,8 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 - Dateiname ist der Rezeptname, ohne Zeichen, die in Dateinamen stören.
 - Auf dem Handy öffnet sich das Teilen-Menü mit der Datei, dort gibt es auch „Drucken". Das iPhone
   verlangt dafür einen frischen Tipp. Deshalb wird das PDF erst erstellt, danach erscheint der
-  Knopf „Teilen". Kann ein Browser keine Dateien teilen, wird es geöffnet oder heruntergeladen.
+  Knopf „Teilen". Kann ein Browser keine Dateien teilen, heißt der Knopf
+  „Herunterladen", ebenso auf dem PC. Mit anderen Portionen wird ein neues PDF erstellt.
 - Es bleibt dabei: kein Link, über den Fremde in die App kommen.
 
 ### Kochmodus (`10`, `11`)
@@ -504,6 +516,9 @@ Farben, kräftiger Untergrund.
   Papierkorb.
 - Pro Rezept wird automatisch einmal gemalt, bei einem Fehler höchstens ein zweites Mal.
   Änderungen am Rezept lösen nichts aus.
+- Liegt es nicht am Rezept, sondern an Schlüssel, Guthaben, Obergrenze oder Überlastung, zählt das
+  nicht als Versuch. Das automatische Malen macht dann eine Stunde Pause, die Verwaltung nennt den
+  Grund. Rezepte zeigen solange den leeren Teller und nicht „Bild wird gerade gemalt".
 - Ein eigenes Titelfoto geht immer vor. Wird es entfernt, erscheint die Illustration wieder oder
   wird jetzt gemalt.
 - Ein Bild ändert `updated_at` des Rezepts nicht. Sonst scheitert das Speichern bei jemandem,
@@ -512,7 +527,9 @@ Farben, kräftiger Untergrund.
 **Neu malen und entfernen**
 - Ersteller und Admins haben am gemalten Bild „Neu malen" und „Bild entfernen", auch bei
   ausgeschaltetem Schalter. Das alte Bild bleibt, bis das neue fertig ist.
-- Ein entferntes Bild kommt nicht von selbst wieder.
+- Ein entferntes Bild kommt nicht von selbst wieder. Ersteller und Admins sehen dann „Bild malen
+  lassen", ebenso wenn es nicht geklappt hat. Der Grund steht dabei.
+- „Neu malen" versucht es genau einmal. Klappt es nicht, bleibt das alte Bild.
 
 **Kosten**
 - Es gilt die Monatsgrenze aus Abschnitt 4. Automatisches Malen hört schon bei drei Vierteln davon
@@ -537,6 +554,8 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
   Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen. Das geht nur
   auf dem Server, denn nur dort liegt der Schlüssel: Ein Skript wie `server/src/probe.ts` malt sie,
   legt eine Übersicht mit Namen als Bilddatei ab und nennt Kosten und Dauer.
+  Neben den zehn Bildern aus dem Probelauf liegen in `docs/bilder/version-2.1.0/` zehn aus den
+  Bausteinen, nach Antworten von Hand.
 - Passt kein Baustein, bleibt es beim leeren Teller.
 
 ## 6. Technik
@@ -550,7 +569,8 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Oberfläche | React, React Router, Vite, Tailwind CSS |
 | PWA | `vite-plugin-pwa` |
 | Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
-| Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
+| Schriften | Young Serif und Nunito, **selbst ausgeliefert**. Für das PDF dieselben als TTF aus `@expo-google-fonts` |
+| PDF | `pdfkit`, zeichnet Text und Bilder selbst, ohne Browser |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
 | Claude | `@anthropic-ai/sdk`, das offizielle Paket, für Streaming und eindeutige Fehler |
 | MCP | `@modelcontextprotocol/server`, Schemas mit `zod`, das es ohnehin mitbringt |

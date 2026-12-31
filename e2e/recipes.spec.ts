@@ -94,7 +94,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   await expect(page.getByText('0,5 kg')).toBeVisible();
   await expect(page.getByText('etwas')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Einkaufsliste|Kochmodus|Variante/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Kochmodus|Variante/ })).toHaveCount(0);
   await expectUsable(page);
 
   const more = page.getByRole('button', { name: 'Eine Portion mehr' });
@@ -203,6 +203,8 @@ test('unsaved input survives a reload and an expired session, but not discarding
   await expect(step(page, 1)).toHaveValue('Mitten im Sa');
   await expect(page.getByText('Deine Eingaben vom letzten Mal sind noch da.')).toBeVisible();
 
+  // Otherwise the shopping list notices it before the tap does.
+  await page.waitForLoadState('networkidle');
   const cookies = await context.cookies();
   await context.clearCookies();
   await save(page);

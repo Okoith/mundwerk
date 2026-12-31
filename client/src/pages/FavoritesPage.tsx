@@ -4,10 +4,11 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
 import { RecipeList } from '../components/RecipeList.tsx';
+import { listsPainting } from '../components/Photo.tsx';
 import { useLoad } from '../useLoad.ts';
 
 export function FavoritesPage() {
-  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/favorites', { isList: true });
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/favorites', { isList: true, isChanging: listsPainting });
   return (
     <Page title="Gemerkt">
       {!recipes ? (

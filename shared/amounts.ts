@@ -55,13 +55,62 @@ function roundBase(value: number): number {
 export function scale(entered: Amount, basePortions: number, portions: number, share = 1): Amount {
   if (entered.amount === null || (portions === basePortions && share === 1)) return entered;
   const base = toBase(entered);
-  const value = (base.amount! * share * portions) / basePortions;
-  if (SPOONS.includes(base.unit)) return { amount: Math.max(Math.round(value * 4) / 4, 0.25), unit: base.unit };
-  const large = LARGE[base.unit];
+  return roundScaled((base.amount! * share * portions) / basePortions, base.unit);
+}
+
+/** For a value in the stored form. */
+function roundScaled(value: number, unit: Unit): Amount {
+  if (SPOONS.includes(unit)) return { amount: Math.max(Math.round(value * 4) / 4, 0.25), unit };
+  const large = LARGE[unit];
   // Pieces can be halved, so they keep two digits. Nothing ever becomes zero.
-  if (!large) return { amount: Math.max(round(value, 2), 0.01), unit: base.unit };
+  if (!large) return { amount: Math.max(round(value, 2), 0.01), unit };
   const rounded = roundBase(value);
-  return rounded >= 1000 ? { amount: rounded / 1000, unit: large } : { amount: rounded, unit: base.unit };
+  return rounded >= 1000 ? { amount: rounded / 1000, unit: large } : { amount: rounded, unit };
+}
+
+/** Nobody buys half of it. */
+const WHOLE: readonly Unit[] = ['Stück', 'Bund', 'Zehe', 'Scheibe', 'Dose', 'Packung'];
+
+export interface Need {
+  entered: Amount;
+  basePortions: number;
+  portions: number;
+}
+
+/**
+ * Adds up what several recipes need of one ingredient: one amount for each unit, because
+ * spoons never turn into g or ml. First the sum, then the rounding, otherwise three times
+ * 0.4 packs would be three. What nobody gave an amount for only counts if it is alone.
+ */
+export function sum(needs: Need[]): Amount[] {
+  const sums = new Map<Unit, { value: number; isAsEntered: boolean }>();
+  for (const { entered, basePortions, portions } of needs) {
+    if (entered.amount === null) continue;
+    const { amount, unit } = toBase(entered);
+    const { value, isAsEntered } = sums.get(unit) ?? { value: 0, isAsEntered: true };
+    sums.set(unit, { value: value + (amount! * portions) / basePortions, isAsEntered: isAsEntered && portions === basePortions });
+  }
+  return UNITS.flatMap((unit) => {
+    const found = sums.get(unit);
+    return found ? [roundForShopping(found.value, unit, found.isAsEntered)] : [];
+  });
+}
+
+function roundForShopping(value: number, unit: Unit, isAsEntered: boolean): Amount {
+  // Adding thirds leaves 3.0000000000000004, that is no fourth egg.
+  const exact = round(value, 6);
+  if (WHOLE.includes(unit)) return { amount: Math.max(Math.ceil(round(exact, 3)), 1), unit };
+  // The own portions show the same as the recipe, see "scale".
+  if (!isAsEntered) return roundScaled(exact, unit);
+  const large = LARGE[unit];
+  const amount = round(exact, 3);
+  return large && amount >= 1000 ? { amount: round(amount / 1000, 6), unit: large } : { amount, unit };
+}
+
+/** "200 g + 2 EL". Pieces only need their unit next to something else. */
+export function formatAmounts(amounts: Amount[]): string {
+  if (amounts.length === 0) return 'etwas';
+  return amounts.map((amount) => (amounts.length > 1 && amount.unit === 'Stück' ? `${amountText(amount.amount)} Stück` : formatAmount(amount))).join(' + ');
 }
 
 /** As text with a German comma, the way it goes into an input field. */

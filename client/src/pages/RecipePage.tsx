@@ -5,10 +5,13 @@ import type { Recipe } from '../../../shared/recipe.ts';
 import { FavoriteButton } from '../components/FavoriteButton.tsx';
 import { BackIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
-import { Cover } from '../components/Photo.tsx';
+import { Cover, showsPainting } from '../components/Photo.tsx';
 import { Page } from '../components/Page.tsx';
+import { PictureTools } from '../components/PictureTools.tsx';
 import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
+import { SharePdf } from '../components/SharePdf.tsx';
+import { ShoppingButton } from '../components/ShoppingButton.tsx';
 import { useWayBack } from '../history.ts';
 import { StepExtras, useStepDetails } from '../components/StepExtras.tsx';
 import { photoUrl } from '../photos.ts';
@@ -16,8 +19,8 @@ import { useLoad } from '../useLoad.ts';
 
 export function RecipePage() {
   const { id } = useParams();
-  const { data: recipe, error, load } = useLoad<Recipe>(`/recipes/${id}`);
-  if (recipe) return <RecipeView key={recipe.id} recipe={recipe} />;
+  const { data: recipe, setData, error, load } = useLoad<Recipe>(`/recipes/${id}`, { isChanging: showsPainting });
+  if (recipe) return <RecipeView key={recipe.id} recipe={recipe} onChange={setData} />;
   return (
     <Page title="Rezept" back={{ to: '/', label: 'Start' }}>
       <LoadState error={error} onRetry={load} />
@@ -25,7 +28,7 @@ export function RecipePage() {
   );
 }
 
-function RecipeView({ recipe }: { recipe: Recipe }) {
+function RecipeView({ recipe, onChange }: { recipe: Recipe; onChange(recipe: Recipe): void }) {
   const { title, description, basePortions, tags, ingredients, steps } = recipe;
   const details = useStepDetails(recipe);
   const [portions, setPortions] = useState(basePortions);
@@ -34,7 +37,7 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
     <>
       <title>{`${title} · Mundwerk`}</title>
       <div className="relative">
-        <Cover imageId={recipe.coverImageId} alt={`Foto von ${title}`} className="h-[min(300px,50dvh)]" />
+        <Cover recipe={recipe} className="h-[min(300px,50dvh)]" />
         <Link
           to="/"
           aria-label={label}
@@ -55,6 +58,7 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
           <p className="mt-2 text-braun-leise wrap-anywhere">
             <RecipeMeta recipe={recipe} />
           </p>
+          <PictureTools recipe={recipe} onChange={onChange} />
           {description && <p className="mt-3 whitespace-pre-line wrap-anywhere hyphens-auto">{description}</p>}
           {tags.length > 0 && (
             <ul aria-label="Kategorien" className="mt-3 flex flex-wrap gap-2">
@@ -92,6 +96,7 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
               </ul>
             </section>
           )}
+          <ShoppingButton recipe={recipe} portions={portions} />
 
           {steps.length > 0 && (
             <section>
@@ -127,10 +132,11 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
             </section>
           )}
 
+          <SharePdf key={portions} recipe={recipe} portions={portions} />
           {recipe.canEdit && (
             <Link
               to={`/rezepte/${recipe.id}/bearbeiten`}
-              className="mt-7.5 flex min-h-13 items-center justify-center rounded-knopf border-2 border-oliv px-4 font-extrabold text-oliv"
+              className="mt-3 flex min-h-13 items-center justify-center rounded-knopf border-2 border-oliv px-4 font-extrabold text-oliv"
             >
               Rezept bearbeiten
             </Link>

@@ -8,6 +8,7 @@ import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
 import { RecipeList } from '../components/RecipeList.tsx';
 import { TagFilter, tagsOf, withTags } from '../components/TagFilter.tsx';
+import { listsPainting } from '../components/Photo.tsx';
 import { useLoad } from '../useLoad.ts';
 
 /** Nobody types that fast, so not every letter asks the server. */
@@ -20,7 +21,7 @@ export function SearchPage() {
   const sent = useRef(query);
   const field = useRef<HTMLInputElement>(null);
   const isBack = useNavigationType() === 'POP';
-  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true });
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true, isChanging: listsPainting });
 
   const tags = recipes ? tagsOf(recipes) : [];
   const wanted = parameters.getAll('kategorie');
@@ -119,7 +120,7 @@ interface ChosenProps {
 }
 
 function TextResults({ query, chosen, onChoose }: ChosenProps & { query: string }) {
-  const { data: recipes, error, load } = useLoad<RecipeSummary[]>(`/search?q=${encodeURIComponent(query)}`, { isList: true });
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>(`/search?q=${encodeURIComponent(query)}`, { isList: true, isChanging: listsPainting });
   // What is still there would belong to an earlier text.
   if (!recipes || error) return <LoadState error={error} onRetry={load} />;
   return <Results recipes={withTags(recipes, chosen)} chosen={chosen} onChoose={onChoose} />;

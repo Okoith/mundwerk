@@ -1,9 +1,10 @@
-import { Button } from '../components/Button.tsx';
+import { Button, ButtonLink } from '../components/Button.tsx';
 import { WelcomeFrame } from '../components/WelcomeFrame.tsx';
 import { useSessionState } from '../session.tsx';
 import { useAction } from '../useAction.ts';
 
-export function OfflinePage() {
+/** `hasList` if this phone knows a shopping list, which also works now. */
+export function OfflinePage({ hasList = false }: { hasList?: boolean }) {
   const { refresh } = useSessionState();
   const { busy, run } = useAction();
   return (
@@ -12,9 +13,12 @@ export function OfflinePage() {
         Mundwerk ist nicht zu erreichen. Prüf, ob dein Handy Internet hat. Sobald es wieder klappt, geht es hier von
         selbst weiter.
       </p>
-      <Button onClick={() => run(refresh)} disabled={busy}>
-        {busy ? 'Einen Moment …' : 'Noch einmal versuchen'}
-      </Button>
+      <div className="flex flex-col gap-3">
+        {hasList && <ButtonLink to="/einkauf">Einkaufsliste öffnen</ButtonLink>}
+        <Button look={hasList ? 'secondary' : 'primary'} onClick={() => run(refresh)} disabled={busy}>
+          {busy ? 'Einen Moment …' : 'Noch einmal versuchen'}
+        </Button>
+      </div>
     </WelcomeFrame>
   );
 }

@@ -3,7 +3,8 @@ import { ApiError, type Session, listenForSessionProblems, request } from './api
 
 type State =
   | { status: 'loading' }
-  | { status: 'offline' }
+  /** With whoever was logged in last on this phone, if anyone was. */
+  | { status: 'offline'; session: Session | null }
   | { status: 'anonymous' }
   | { status: 'known'; session: Session };
 
@@ -14,6 +15,29 @@ interface SessionContext {
   refresh(): Promise<void>;
 }
 
+const REMEMBERED = 'mundwerk-konto';
+
+/** Only so that the shopping list opens without a network. The server never relies on it. */
+function remember(session: Session | null): void {
+  try {
+    if (session && !session.mustChangePassword) localStorage.setItem(REMEMBERED, JSON.stringify(session));
+    else localStorage.removeItem(REMEMBERED);
+  } catch {
+    // Then there is no list without a network.
+  }
+}
+
+function recall(): Session | null {
+  try {
+    return JSON.parse(localStorage.getItem(REMEMBERED) ?? 'null') as Session | null;
+  } catch {
+    return null;
+  }
+}
+
+/** A weak network in a shop can take much longer to give up. */
+const PATIENCE = 4000;
+
 const Context = createContext<SessionContext | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -23,8 +47,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setSession = useCallback((session: Session | null) => {
     version.current += 1;
+    remember(session);
     setState(session ? { status: 'known', session } : { status: 'anonymous' });
   }, []);
+
+  const goOffline = useCallback(() => setState((current) => (current.status === 'loading' ? { status: 'offline', session: recall() } : current)), []);
 
   const refresh = useCallback(async () => {
     const asked = version.current;
@@ -38,12 +65,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (error instanceof ApiError && error.status === 401) setSession(null);
       // Without a network nobody knows whether the session is still good. Whoever is
       // using the app or typing a password stays there, only a fresh start shows the notice.
-      else setState((current) => (current.status === 'loading' ? { status: 'offline' } : current));
+      else goOffline();
     }
-  }, [setSession]);
+  }, [setSession, goOffline]);
 
   useEffect(() => {
     void refresh();
+    // The answer still counts when it comes later.
+    const patience = setTimeout(goOffline, PATIENCE);
     listenForSessionProblems(() => void refresh());
     // An installed app stays open in the background for days. Coming back to it counts
     // as use and extends the session.
@@ -54,10 +83,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onOnline);
     return () => {
+      clearTimeout(patience);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onOnline);
     };
-  }, [refresh]);
+  }, [refresh, goOffline]);
 
   return <Context value={{ state, setSession, refresh }}>{children}</Context>;
 }
@@ -71,6 +101,7 @@ export function useSessionState(): SessionContext {
 /** For pages that are only shown to people who are logged in. */
 export function useSession(): Session {
   const { state } = useSessionState();
-  if (state.status !== 'known') throw new Error('Page needs a session');
-  return state.session;
+  const session = state.status === 'known' || state.status === 'offline' ? state.session : null;
+  if (!session) throw new Error('Page needs a session');
+  return session;
 }

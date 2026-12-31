@@ -32,7 +32,7 @@ function Overview({ usage, onChange }: { usage: AiUsage; onChange(usage: AiUsage
   return (
     <div className="flex flex-col gap-5">
       <p className="-mt-2 text-braun-leise">
-        Claude macht aus Erzähltem ein Rezept und räumt im Editor auf.
+        Claude macht aus Erzähltem ein Rezept, räumt im Editor auf und malt Bilder.
         <span className="block wrap-anywhere">Modell: {usage.model}</span>
       </p>
       {(usage.problem ?? usage.lastFailure) && (
@@ -80,9 +80,9 @@ function People({ month }: { month: MonthUsage }) {
   return (
     <>
       <ul className="mt-2 divide-y divide-linie">
-        {month.people.map(({ id, name, calls: count, cost }) => (
-          <li key={id ?? ''} className="flex items-baseline justify-between gap-3 py-2">
-            <span className="min-w-0 wrap-anywhere">{name ?? 'Proben und gelöschte Konten'}</span>
+        {month.people.map(({ id, name, isPainted, calls: count, cost }) => (
+          <li key={id ?? String(isPainted)} className="flex items-baseline justify-between gap-3 py-2">
+            <span className="min-w-0 wrap-anywhere">{name ?? (isPainted ? 'Automatisch gemalte Bilder' : 'Proben und gelöschte Konten')}</span>
             <span className="flex-none text-[15px] text-braun-leise">
               {calls(count)}, {dollars(cost)}
             </span>
@@ -124,7 +124,7 @@ function Limits({ usage, onChange }: { usage: AiUsage; onChange(usage: AiUsage):
         value={month}
         onChange={(event) => setMonth(event.target.value)}
       />
-      <TextField label="Aufrufe je Person und Tag" inputMode="numeric" autoComplete="off" maxLength={3} value={day} onChange={(event) => setDay(event.target.value)} />
+      <TextField label="Aufrufe je Person und Tag" hint="Automatisch gemalte Bilder zählen hier nicht mit, „Neu malen“ schon." inputMode="numeric" autoComplete="off" maxLength={3} value={day} onChange={(event) => setDay(event.target.value)} />
       <FormError message={error} />
       <Button type="submit" disabled={busy}>
         {busy ? 'Einen Moment …' : 'Obergrenzen speichern'}

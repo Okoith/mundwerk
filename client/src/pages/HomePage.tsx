@@ -9,12 +9,13 @@ import { UpdateNotice } from '../components/Update.tsx';
 import { RecipeList } from '../components/RecipeList.tsx';
 import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { TagFilter, tagsOf, withTags } from '../components/TagFilter.tsx';
+import { listsPainting } from '../components/Photo.tsx';
 import { useSession } from '../session.tsx';
 import { useLoad } from '../useLoad.ts';
 
 export function HomePage() {
   const { name } = useSession();
-  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true });
+  const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true, isChanging: listsPainting });
   return (
     <>
       <title>Mundwerk</title>

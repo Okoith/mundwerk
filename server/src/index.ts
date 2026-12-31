@@ -16,7 +16,7 @@ const services = createServices({
   claude: config.claude,
   ingredientNames: readIngredientNames(),
 });
-const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts, tidyJobs: services.tidyJobs });
+const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts, tidyJobs: services.tidyJobs, shopping: services.shopping });
 
 const server = createApp({
   db,

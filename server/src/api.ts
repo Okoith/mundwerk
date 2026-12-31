@@ -1,7 +1,8 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
+import { pdfFileName } from '../../shared/pdf.ts';
 import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
-import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT } from '../../shared/usage.ts';
+import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT, type PaintingState } from '../../shared/usage.ts';
 import { HttpError } from './errors.ts';
 import {
   MAX_PASSWORD_LENGTH,
@@ -14,7 +15,10 @@ import {
 import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
+import { createPdf, describeRecipe, readPortions } from './recipe-pdf.ts';
 import { Recipes } from './recipes.ts';
+import type { Illustrations } from './illustrations.ts';
+import type { ShoppingLists } from './shopping.ts';
 import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
 import { describeForAdmins } from './stage-messages.ts';
@@ -80,7 +84,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   // Before the session check, so that a route without "await" checks the rights and
   // acts on them in one go. Two admins can then never remove each other at once.
   // A recipe at all its limits has about 150,000 characters of up to three bytes.
-  api.use(['/recipes', '/tidy'], express.json({ limit: '600kb' }));
+  api.use(['/recipes', '/tidy', '/shopping'], express.json({ limit: '600kb' }));
   api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
     req.body ??= {};
     next();
@@ -168,9 +172,10 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     next();
   });
 
-  api.use('/recipes', createRecipeApi(recipes, services.drafts));
+  api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations, dataDir));
   api.use('/drafts', createDraftApi(services.drafts));
   api.use('/tidy', createTidyApi(services.tidyJobs));
+  api.use('/shopping', createShoppingApi(services.shopping));
 
   api.post('/images', async (req, res) => {
     const id = await images.add(req, currentUser(res));
@@ -219,7 +224,32 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   return api;
 }
 
-function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
+function createShoppingApi(shopping: ShoppingLists): Router {
+  const router = Router();
+  router.get('/', (_req, res) => {
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/', (_req, res) => {
+    shopping.clear(currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.put('/recipes/:id', (req, res) => {
+    shopping.setRecipe(req.params.id, (req.body as Record<string, unknown>).portions, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/recipes/:id', (req, res) => {
+    shopping.removeRecipe(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  /** What a phone did meanwhile, perhaps without a network. */
+  router.post('/changes', (req, res) => {
+    const dropped = shopping.apply((req.body as Record<string, unknown>).changes, currentUser(res));
+    res.json({ state: shopping.get(currentUser(res)), dropped });
+  });
+  return router;
+}
+
+function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations, dataDir: string): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -228,6 +258,15 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
 
   router.get('/:id', (req, res) => {
     res.json(recipes.get(req.params.id, currentUser(res)));
+  });
+
+  // Nothing is kept, and only whoever is logged in gets it. There is no link for others.
+  router.get('/:id/pdf', async (req, res) => {
+    const recipe = recipes.get(req.params.id, currentUser(res));
+    const job = describeRecipe(recipe, readPortions(req.query.portions, recipe.basePortions), dataDir);
+    const pdf = await createPdf(job, dataDir, () => req.socket.destroyed);
+    if (!pdf || req.socket.destroyed) return;
+    res.attachment(pdfFileName(recipe.title)).type('application/pdf').send(pdf);
   });
 
   // Creates and changes. A repeated request has the same effect as a single one.
@@ -256,10 +295,11 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
     }
     try {
       const user = currentUser(res);
-      const result = recipes.save(id, baseVersion, parseRecipe(recipe), user);
+      recipes.save(id, baseVersion, parseRecipe(recipe), user);
       // A recipe that was told has the id of its draft.
       drafts.saved(id, user);
-      res.json(result);
+      illustrations.wake();
+      res.json(recipes.get(id, user));
     } catch (error) {
       if (error instanceof InputError) throw new HttpError(400, error.message);
       throw error;
@@ -269,6 +309,16 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
   router.delete('/:id', (req, res) => {
     recipes.remove(req.params.id, currentUser(res));
     res.status(204).end();
+  });
+
+  router.post('/:id/illustration', (req, res) => {
+    illustrations.repaint(req.params.id, currentUser(res));
+    res.status(202).json(recipes.get(req.params.id, currentUser(res)));
+  });
+
+  router.delete('/:id/illustration', (req, res) => {
+    illustrations.remove(req.params.id, currentUser(res));
+    res.json(recipes.get(req.params.id, currentUser(res)));
   });
 
   return router;
@@ -339,7 +389,7 @@ function createTidyApi(jobs: TidyJobs): Router {
   return router;
 }
 
-function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers, usage, writer }: Services): Router {
+function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers, usage, writer, illustrations }: Services): Router {
   const admin = Router();
 
   const requireAdmin = (user: User | undefined) => {
@@ -449,7 +499,22 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
     const user = currentUser(res);
     if (monthLimit !== undefined) settings.set('monthLimit', Math.round((monthLimit as number) * 100) / 100, user);
     if (dayLimit !== undefined) settings.set('dayLimit', dayLimit as number, user);
+    if (monthLimit !== undefined) illustrations.retryNow();
     res.json(describeUsage());
+  });
+
+  const describePictures = (): PaintingState => ({ ...illustrations.state(), problem: writer.problem ?? null });
+
+  admin.get('/illustrations', (_req, res) => {
+    res.json(describePictures());
+  });
+
+  admin.patch('/illustrations', (req, res) => {
+    const { isOn } = req.body as Record<string, unknown>;
+    if (typeof isOn !== 'boolean') throw new HttpError(400, 'Diese Änderung geht so nicht.');
+    if (isOn && writer.problem) throw new HttpError(409, writer.problem);
+    illustrations.setAutomatic(isOn, currentUser(res));
+    res.json(describePictures());
   });
 
   admin.get('/trash', (_req, res) => {
@@ -458,6 +523,7 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
 
   admin.post('/trash/:id/restore', (req, res) => {
     recipes.restore(req.params.id);
+    illustrations.wake();
     res.status(204).end();
   });
 

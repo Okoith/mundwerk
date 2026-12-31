@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { Recipes } from './recipes.ts';
+import type { ShoppingLists } from './shopping.ts';
 import type { TidyJobs } from './tidy.ts';
 
 interface CleanupOptions {
@@ -9,11 +10,12 @@ interface CleanupOptions {
   dataDir: string;
   drafts?: Drafts;
   tidyJobs?: TidyJobs;
+  shopping?: ShoppingLists;
   now?: () => number;
 }
 
 /** Empties the trash now and then every hour, however long the server keeps running. */
-export function startCleanup({ db, dataDir, drafts, tidyJobs, now = Date.now }: CleanupOptions): () => void {
+export function startCleanup({ db, dataDir, drafts, tidyJobs, shopping, now = Date.now }: CleanupOptions): () => void {
   const recipes = new Recipes(db, now);
   const images = new Images(db, dataDir, now);
   const run = () => {
@@ -25,6 +27,7 @@ export function startCleanup({ db, dataDir, drafts, tidyJobs, now = Date.now }: 
       const expired = drafts?.cleanUp() ?? 0;
       if (expired > 0) console.log(`Old drafts removed: ${expired}`);
       tidyJobs?.cleanUp();
+      shopping?.cleanUp();
     } catch (error) {
       // Tried again in an hour. No reason to take the app down.
       console.error('Cleaning up failed:', error);

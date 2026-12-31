@@ -54,8 +54,9 @@ test('a recipe comes back the way it was entered, newest first, for everyone', a
   const second = await create(other, { title: 'Wolkenkuchen', description: 'Von Oma.\nMit Zucker.', minutes: null });
 
   const { body } = await other.send('GET', `/recipes/${first.id}`);
-  const { id, updatedAt, author, canEdit, isFavorite, ...content } = body;
+  const { id, updatedAt, author, canEdit, isFavorite, illustrationId, isPainting, illustration, ...content } = body;
   assert.deepEqual(content, soup());
+  assert.deepEqual([illustrationId, isPainting, illustration], [null, false, null]);
   assert.deepEqual([author.name, canEdit, isFavorite], ['Kochlöffel', false, false]);
   assert.equal((await cook.send('GET', `/recipes/${first.id}`)).body.canEdit, true);
   assert.deepEqual(db.prepare('SELECT amount, unit FROM ingredients WHERE recipe_id = ? AND position = 0').get(first.id), {
@@ -306,7 +307,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql', '011-illustrations.sql', '012-shopping.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();
@@ -350,7 +351,7 @@ test('the field for whom a recipe is from becomes its description', (t) => {
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql']);
+  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql', '011-illustrations.sql', '012-shopping.sql']);
   const description = db.prepare('SELECT description FROM recipes WHERE id = ?').pluck();
   cases.forEach(([origin, expected], index) => assert.equal(description.get(String(index)), expected, origin));
   assert.equal(description.get('trash'), 'Von Oma');

@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router';
+import { useShopping } from '../shopping/list.ts';
 import { BasketIcon, HeartIcon, HomeIcon, MicrophoneIcon, SearchIcon } from './icons.tsx';
 
 const items = [
@@ -9,6 +10,7 @@ const items = [
 ];
 
 export function Navigation() {
+  const { open } = useShopping();
   return (
     <nav
       aria-label="Hauptmenü"
@@ -19,11 +21,19 @@ export function Navigation() {
           <NavLink
             key={to}
             to={to}
+            aria-label={to === '/einkauf' && open > 0 ? `${label}, ${open} offen` : undefined}
             className={({ isActive }) =>
               `flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-knopf ${isActive ? 'text-oliv' : 'text-braun-leise'}`
             }
           >
-            <Icon />
+            <span className="relative">
+              <Icon />
+              {to === '/einkauf' && open > 0 && (
+                <span className="absolute -top-1.5 -right-3 grid h-5.5 min-w-5.5 place-items-center rounded-full bg-oliv px-1 text-[13px] leading-none font-extrabold text-creme">
+                  {open > 99 ? '99+' : open}
+                </span>
+              )}
+            </span>
             {label}
           </NavLink>
         ))}

@@ -11,8 +11,11 @@ export function AdminPage() {
         <LinkCard to="/verwaltung/spracherkennung" title="Spracherkennung">
           Wer beim Erzählen zuhört, und ob es läuft
         </LinkCard>
+        <LinkCard to="/verwaltung/bilder" title="Bilder">
+          Ob Rezepte ohne Foto ein gemaltes Bild bekommen
+        </LinkCard>
         <LinkCard to="/verwaltung/ki-verbrauch" title="KI-Verbrauch">
-          Was das Aufräumen kostet, und die Obergrenzen
+          Was Aufräumen und Malen kosten, und die Obergrenzen
         </LinkCard>
         <LinkCard to="/verwaltung/papierkorb" title="Papierkorb">
           Gelöschte Rezepte zurückholen

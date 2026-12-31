@@ -132,6 +132,8 @@ test('password managers can recognise the login', async ({ browser, page, baseUR
 test('after an expired session the login leads back to the same page', async ({ page, context }) => {
   await page.goto('/verwaltung');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Verwaltung');
+  // Otherwise the shopping list notices it before the tap does.
+  await page.waitForLoadState('networkidle');
   await context.clearCookies();
   await page.getByRole('link', { name: /Benutzer/ }).click();
   await login(page, admin.name, admin.password);

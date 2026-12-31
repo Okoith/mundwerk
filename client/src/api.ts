@@ -88,6 +88,23 @@ function refusal(path: string, status: number, data: unknown): ApiError {
   return new ApiError(status, error ?? 'Das hat nicht geklappt. Versuch es noch einmal.', code, current);
 }
 
+/** Several people may be waiting for theirs. */
+const MAKING_A_FILE = 120_000;
+
+/** Gets a file that the server makes right now. */
+export async function download(path: string): Promise<Blob> {
+  let response: Response;
+  let data: unknown;
+  try {
+    response = await fetch(`/api${path}`, { cache: 'no-store', signal: AbortSignal.timeout(MAKING_A_FILE) });
+    if (response.ok) return await response.blob();
+    data = await response.json();
+  } catch {
+    throw new OfflineError();
+  }
+  throw refusal(path, response.status, data);
+}
+
 /** Without any progress for this long the connection counts as lost. */
 const STALLED = 45_000;
 /** Several people may be waiting for the server to work on their photos. */
