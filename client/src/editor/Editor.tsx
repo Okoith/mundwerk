@@ -39,6 +39,8 @@ interface EditorProps {
   savedText: string;
   discardText: string;
   canDelete?: boolean;
+  /** Field whose photo the person came for, "cover" or "step-1". */
+  photoPlace?: string | undefined;
 }
 
 type Question =
@@ -52,13 +54,13 @@ type Removed =
   | { list: 'photos'; label: string; place: string; photo: Photo };
 
 /** Where the cover belongs. The photo of a step belongs to the key of that step. */
-const COVER = 'cover';
+export const COVER = 'cover';
 
 /**
  * The one editor for every way to a recipe. It knows nothing about where the content
  * comes from: that is up to "start" and "store".
  */
-export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false }: EditorProps) {
+export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, photoPlace }: EditorProps) {
   const [restored] = useState(() => store.load());
   // Outside of React's state, because saving must see the very last keystroke.
   const draft = useRef<Draft>(restored ?? { ...start, sent: [] });
@@ -76,6 +78,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   const content = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
+
+  // The browser only opens the choice of photos after a tap, so this leads right up to it.
+  useEffect(() => {
+    const box = photoPlace && content.current?.querySelector(`[data-field="${photoPlace}"]`);
+    if (!box) return;
+    box.scrollIntoView({ block: 'center' });
+    box.querySelector<HTMLElement>('[data-pick-photo]')?.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+  }, []);
 
   const isDirty = () => !sameForm(draft.current.form, start.form);
 

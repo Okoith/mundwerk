@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import type { Recipe } from '../../../shared/recipe.ts';
 import { request } from '../api.ts';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { type Draft, type DraftStore, draftStore, isFinished } from '../editor/draft.ts';
-import { Editor } from '../editor/Editor.tsx';
+import { COVER, Editor } from '../editor/Editor.tsx';
 import { emptyForm, newKey, toForm } from '../editor/form.ts';
 import { useSession } from '../session.tsx';
 import { useLoad } from '../useLoad.ts';
@@ -83,9 +83,17 @@ export function EditRecipePage() {
   );
 }
 
+/** Links from Claude end in "?foto=titelbild" or "?foto=schritt-2". */
+function readPhotoPlace(value: string | null): string | undefined {
+  if (value === 'titelbild') return COVER;
+  const step = /^schritt-([1-9]\d?)$/.exec(value ?? '')?.[1];
+  return step && `step-${Number(step) - 1}`;
+}
+
 function EditRecipe({ recipe, draft }: { recipe: Recipe; draft?: undefined } | { recipe?: undefined; draft: Draft }) {
   const user = useSession();
   const { id } = useParams();
+  const photoPlace = readPhotoPlace(useSearchParams()[0].get('foto'));
   const [store] = useState(() => {
     const drafts = draftStore(user.id, id!);
     const stored = drafts.load();
@@ -105,6 +113,7 @@ function EditRecipe({ recipe, draft }: { recipe: Recipe; draft?: undefined } | {
       savedText="Änderungen gespeichert."
       discardText="Deine Änderungen verwerfen?"
       canDelete={Boolean(recipe)}
+      photoPlace={photoPlace}
     />
   );
 }

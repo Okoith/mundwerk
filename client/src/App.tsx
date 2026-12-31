@@ -3,6 +3,7 @@ import { Route, Routes, useLocation } from 'react-router';
 import { Navigation } from './components/Navigation.tsx';
 import { ToastProvider } from './components/Toast.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
+import { ClaudePage } from './pages/ClaudePage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
@@ -81,6 +82,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />
                 <Route path="/konto/passwort" element={<PasswordPage />} />
+                <Route path="/konto/claude" element={<ClaudePage />} />
                 {/* Only tidies up the menu. The server checks the rights. */}
                 {isAdmin && (
                   <>
