@@ -120,6 +120,10 @@ Suchfeld, Kategorien, Rezepte nach Datum. Mehrere Kategorien sind gleichzeitig
 wählbar. Angezeigt wird, was zu **allen** gewählten passt. Es erscheinen nur
 Kategorien, die in mindestens einem Rezept vorkommen, die häufigsten zuerst.
 
+Ein Tipp auf den Punkt der Navigation, auf dem man schon ist, scrollt sanft ganz nach oben. Das gilt
+für Start, Suche, Einkauf und Gemerkt. Suchtext und Kategorien bleiben dabei stehen. Wer weniger
+Bewegung eingestellt hat, springt direkt nach oben.
+
 Beim Zurückgehen aus einem Rezept sind Suchtext, Kategorien und Scrollposition noch da, auch
 nach einem Abstecher in den Editor. Ein Neustart der App beginnt wieder oben.
 
