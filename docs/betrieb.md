@@ -124,6 +124,29 @@ Geld, zeigt Ergebnis, Token, Kosten und Dauer und speichert kein Rezept. Die Kos
 cd /opt/mundwerk && docker compose exec app node server/src/probe.ts
 ```
 
+Vor dem Einschalten der **gemalten Bilder** eine eigene Probe: Claude stellt die zehn Gerichte aus
+`design/illustrationen/probelauf/` zusammen. Das sind zehn Aufrufe. Token, Kosten und Dauer stehen
+hinter jedem Gericht und am Ende zusammen. Rezepte ändern sich nicht:
+
+```bash
+cd /opt/mundwerk && docker compose exec app node server/src/probe-pictures.ts
+```
+
+Die Übersicht liegt danach auf dem Server in `/opt/mundwerk/data/bilder-probe.png`. Auf den eigenen
+PC holen, dort ausführen und `SERVER` ersetzen:
+
+```bash
+scp SERVER:/opt/mundwerk/data/bilder-probe.png .
+```
+
+Danach kann sie weg:
+
+```bash
+rm /opt/mundwerk/data/bilder-probe.png
+```
+
+Sieht das gut aus, den Schalter unter „Verwaltung", „Bilder" einschalten.
+
 Die Obergrenzen (8 $ im Monat, 20 Aufrufe je Person und Tag) ändert man in der Verwaltung. Preise:
 https://platform.claude.com/docs/en/about-claude/pricing, in der App stehen sie in
 `server/src/prices.ts`.

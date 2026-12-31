@@ -2,6 +2,7 @@
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readRequest, sendAnswer } from '../server/test/claude-helpers.ts';
+import { ANSWERS } from '../server/test/picture-answers.ts';
 
 const said =
   'Also, heute gibt es Mondeier. Du nimmst vier Eier und schlägst sie in die Pfanne. Dann streust du Cheyenne-Pfeffer und Schnittlauch drüber.';
@@ -53,11 +54,13 @@ http
   .createServer(async (req, res) => {
     if (req.url === '/health') return res.end(JSON.stringify({ status: 'ok', loaded: false, busy: false }));
     if (req.url?.startsWith('/v1/messages')) {
-      const { messages } = await readRequest(req);
+      const { messages, system } = await readRequest(req);
       const content = JSON.parse(messages[0]!.content) as Written & { transcript?: string };
       // The words of a test decide what happens, so that tests do not get in each other's way.
       if (JSON.stringify(content).includes('überlastet')) return sendAnswer(res, { status: 400, type: 'invalid_request_error' });
-      return sendAnswer(res, { data: content.transcript === undefined ? tidy(content) : heard, until: sleep(Number(process.env.PAUSE ?? 1200)) });
+      const until = sleep(Number(process.env.PAUSE ?? 1200));
+      if (system.includes('Bausteine')) return sendAnswer(res, { data: Object.entries(ANSWERS).find(([name]) => content.title.includes(name))?.[1] ?? ANSWERS['Pizza Margherita'], until });
+      return sendAnswer(res, { data: content.transcript === undefined ? tidy(content) : heard, until });
     }
     let size = 0;
     for await (const chunk of req) size += (chunk as Buffer).length;

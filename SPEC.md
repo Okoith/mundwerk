@@ -58,7 +58,9 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_items**: `id` (kommt vom Handy), `user_id`, `text`, `created_at` (eigene Einträge)
 - **shopping_ticks**: `user_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit)
 - **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
-  `attempts`, `updated_at`
+  `attempts`, `requested_by` (wer „Neu malen" getippt hat, leer bei automatischen), `scene` (die
+  geprüfte Antwort von Claude, damit sie nach einem Neustart nicht noch einmal bezahlt wird),
+  `updated_at`. Ohne Zeile wurde noch nichts versucht
 - **drafts**: `id` (kommt vom Handy und wird die Id des Rezepts, damit nichts doppelt entsteht),
   `user_id`, `status`, `service` (Whisper oder ElevenLabs, beim Anlegen festgelegt),
   `audio_file`, `audio_seconds`, `transcript`, `payload` (JSON), `error`, `attempts`,
@@ -504,6 +506,9 @@ Farben, kräftiger Untergrund.
   Papierkorb.
 - Pro Rezept wird automatisch einmal gemalt, bei einem Fehler höchstens ein zweites Mal.
   Änderungen am Rezept lösen nichts aus.
+- Liegt es nicht am Rezept, sondern an Schlüssel, Guthaben, Obergrenze oder Überlastung, zählt das
+  nicht als Versuch. Das automatische Malen macht dann eine Stunde Pause, die Verwaltung nennt den
+  Grund. Rezepte zeigen solange den leeren Teller und nicht „Bild wird gerade gemalt".
 - Ein eigenes Titelfoto geht immer vor. Wird es entfernt, erscheint die Illustration wieder oder
   wird jetzt gemalt.
 - Ein Bild ändert `updated_at` des Rezepts nicht. Sonst scheitert das Speichern bei jemandem,
@@ -512,7 +517,9 @@ Farben, kräftiger Untergrund.
 **Neu malen und entfernen**
 - Ersteller und Admins haben am gemalten Bild „Neu malen" und „Bild entfernen", auch bei
   ausgeschaltetem Schalter. Das alte Bild bleibt, bis das neue fertig ist.
-- Ein entferntes Bild kommt nicht von selbst wieder.
+- Ein entferntes Bild kommt nicht von selbst wieder. Ersteller und Admins sehen dann „Bild malen
+  lassen", ebenso wenn es nicht geklappt hat. Der Grund steht dabei.
+- „Neu malen" versucht es genau einmal. Klappt es nicht, bleibt das alte Bild.
 
 **Kosten**
 - Es gilt die Monatsgrenze aus Abschnitt 4. Automatisches Malen hört schon bei drei Vierteln davon
@@ -537,6 +544,8 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
   Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen. Das geht nur
   auf dem Server, denn nur dort liegt der Schlüssel: Ein Skript wie `server/src/probe.ts` malt sie,
   legt eine Übersicht mit Namen als Bilddatei ab und nennt Kosten und Dauer.
+  Neben den zehn Bildern aus dem Probelauf liegen in `docs/bilder/version-2.1.0/` zehn aus den
+  Bausteinen, nach Antworten von Hand.
 - Passt kein Baustein, bleibt es beim leeren Teller.
 
 ## 6. Technik

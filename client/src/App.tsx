@@ -14,6 +14,7 @@ import { LoginPage } from './pages/LoginPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
+import { PicturesPage } from './pages/PicturesPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
 import { RecordPage } from './pages/RecordPage.tsx';
 import { RecipePage } from './pages/RecipePage.tsx';
@@ -94,6 +95,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
                   <>
                     <Route path="/verwaltung" element={<AdminPage />} />
                     <Route path="/verwaltung/spracherkennung" element={<SpeechPage />} />
+                    <Route path="/verwaltung/bilder" element={<PicturesPage />} />
                     <Route path="/verwaltung/ki-verbrauch" element={<UsagePage />} />
                     <Route path="/verwaltung/papierkorb" element={<TrashPage />} />
                     <Route path="/verwaltung/benutzer" element={<UsersPage />} />
