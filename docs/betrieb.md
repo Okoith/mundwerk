@@ -75,8 +75,12 @@ Einmal sofort auslösen und das Ergebnis ansehen:
 systemctl start mundwerk-backup.service && journalctl -u mundwerk-backup.service -n 5 --no-pager && ls /var/backups/mundwerk
 ```
 
-Eine `.env` ist nur nötig, wenn Zielordner oder Aufbewahrung der Backups anders sein
-sollen. Die Vorlage ist `.env.example`.
+In der `.env` stehen die Schlüssel und die Einstellungen der Backups, siehe „Schlüssel für Claude
+und ElevenLabs". Die Vorlage ist `.env.example`. Nur root darf sie lesen:
+
+```bash
+chmod 600 /opt/mundwerk/.env
+```
 
 ## Ersten Admin anlegen
 
@@ -97,6 +101,67 @@ andere Konten bleiben unverändert.
 Gibt es schon einen Admin, legt das Skript keinen weiteren an. Bei einem unbekannten Namen
 nennt es die vorhandenen und ändert nichts.
 
+## Schlüssel für Claude und ElevenLabs
+
+Beide stehen in `/opt/mundwerk/.env`, je eine Zeile, ohne Anführungszeichen:
+
+- `ANTHROPIC_API_KEY`: Claude macht aus Erzähltem ein Rezept und räumt im Editor auf. Fehlt er,
+  läuft die App normal, Aufnahmen kommen dann als reiner Text in den Editor.
+- `ANTHROPIC_MODEL`: nur nötig, wenn es nicht `claude-sonnet-5-6` sein soll.
+- `ELEVENLABS_API_KEY`: nur nötig, wenn in der Verwaltung ElevenLabs statt Whisper gewählt werden soll.
+
+Nach einer Änderung die App neu starten. Es dauert ein paar Sekunden:
+
+```bash
+cd /opt/mundwerk && docker compose up -d --no-build --wait app
+```
+
+Ob Schlüssel und Modell stimmen, zeigt eine **echte Probe** mit drei erfundenen Texten. Sie kostet
+Geld, zeigt Ergebnis, Token, Kosten und Dauer und speichert kein Rezept. Die Kosten zählen unter
+„Verwaltung", „KI-Verbrauch" zum Monat. Jede Zeile mit ✗ ist eine Erwartung, die nicht erfüllt wurde:
+
+```bash
+cd /opt/mundwerk && docker compose exec app node server/src/probe.ts
+```
+
+Die Obergrenzen (8 $ im Monat, 20 Aufrufe je Person und Tag) ändert man in der Verwaltung. Preise:
+https://platform.claude.com/docs/en/about-claude/pricing, in der App stehen sie in
+`server/src/prices.ts`.
+
+## Spracherkennung (Whisper)
+
+Whisper läuft in einem eigenen Container ohne Internet und ohne Port nach außen und startet mit
+der App. Das Modell lädt er bei der ersten Aufnahme und gibt den Speicher nach 5 Minuten Ruhe
+wieder frei. Zustand und Auswahl stehen in der App unter „Verwaltung", „Spracherkennung".
+
+Das Image ist rund 4 GB groß und wird nur neu gebaut, wenn sich in `whisper/` etwas ändert. Das
+Modell (1,6 GB) kommt dabei von Hugging Face. Vor dem ersten Mal den freien Platz ansehen, 10 GB
+sollten es sein:
+
+```bash
+df -h /var/lib/docker
+```
+
+**Das erste Update auf 1.7.0** läuft noch mit dem alten Skript. Es dauert wegen des Modells länger,
+die alte Version läuft solange weiter. Lässt sich Whisper dabei nicht bauen, zum Beispiel weil
+Hugging Face nicht antwortet, bleibt es bei der alten Version. Dann noch einmal:
+
+```bash
+/opt/mundwerk/scripts/deploy.sh --nochmal
+```
+
+Ab 1.7.0 hält ein Fehler beim Bauen von Whisper die App nicht mehr auf. Derselbe Befehl holt ihn
+dann nach.
+
+Speicher und Protokoll ansehen. Im Protokoll steht nie, was gesagt wurde:
+
+```bash
+cd /opt/mundwerk && docker stats --no-stream && docker compose logs --tail 30 whisper
+```
+
+Grenzen: App 512 MB, Whisper 2,6 GB. Reicht der Speicher nicht, stirbt nur der Prozess mit dem
+Modell. Der Entwurf meldet es und lässt sich wiederholen, die App läuft weiter.
+
 ## Automatische Aktualisierung
 
 Alle drei Minuten fragt der Server bei GitHub nach, ob es auf `main` etwas Neues gibt.
@@ -105,7 +170,8 @@ GitHub hat dabei keinen Zugang zum Server. Ablauf nach einem Merge:
 1. Warten, bis die Prüfungen auf GitHub für diesen Stand grün sind
 2. Backup
 3. Holen, bauen, neu starten
-4. Startet die neue Version nicht, läuft die alte weiter
+4. Startet die neue Version nicht, läuft die alte weiter, auch bei Whisper
+5. Antwortet nur der neue Whisper nicht, kommt der vorherige zurück und die App bleibt neu
 
 Einschalten:
 
@@ -213,7 +279,8 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://mundwerk.okoith
 
 ## Backup
 
-Gesichert werden Datenbank und Bilder. Es klappt mit laufender und mit gestoppter App,
+Gesichert werden Datenbank und Bilder, aber keine Aufnahmen. Die liegen in
+`/opt/mundwerk/data/recordings`, bis das Rezept gespeichert oder verworfen ist, höchstens 30 Tage. Es klappt mit laufender und mit gestoppter App,
 nur Docker muss laufen und das Image muss gebaut sein. Backups, die älter als 14 Tage
 sind, löscht das Skript erst, wenn das neue fertig und geprüft ist.
 
@@ -273,6 +340,9 @@ Konten, Passwörter und Sperren sind danach ebenfalls auf dem Stand des Backups.
 gesperrt wurde, ist wieder frei. Auch seitdem widerrufene Schlüssel für Claude gelten wieder,
 also in der App nachsehen und noch einmal widerrufen.
 
+Offene Entwürfe kommen mit zurück. Gibt es ihre Aufnahme nicht mehr, sagen sie das, dann hilft nur
+neu erzählen. War der Text schon gehört, geht er nicht verloren.
+
 ## Wenn etwas nicht geht
 
 Zustand und Protokoll ansehen:
@@ -288,6 +358,9 @@ cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
 | `SQLITE_CANTOPEN` oder `EACCES` | Der Datenordner gehört dem falschen Benutzer: `chown -R 1000:1000 /opt/mundwerk/data` |
 | „Dieses Foto lässt sich nicht lesen" | Datei beschädigt, oder über 50 Megapixel und kein gewöhnliches JPEG. Anderes Foto nehmen. |
 | Fotos laden nicht hoch, alles andere geht | Platz auf der Festplatte prüfen mit `df -h /opt/mundwerk`. Das Foto bleibt solange auf dem Handy. |
+| „Die Spracherkennung antwortet gerade nicht" | `docker compose ps -a` und `docker compose logs whisper`. Fehlt der Container ganz: `/opt/mundwerk/scripts/deploy.sh --nochmal`. |
+| „Beim Zuhören ist die Spracherkennung ausgefallen" | Meist zu wenig Speicher. Im Protokoll von Whisper steht dann `died (SIGKILL)`. Später noch einmal versuchen, `free -m` ansehen. |
+| „Aufräumen" fehlt im Editor, Aufnahmen kommen als reiner Text | Der Schlüssel fehlt oder das Modell steht nicht in der Preisliste. Der Grund steht unter „Verwaltung", „KI-Verbrauch". |
 | „Gerade keine Verbindung" in der App | Handy ohne Internet oder App gestoppt. Die Oberfläche selbst ist auf dem Handy gespeichert. |
 | Claude meldet, dass die Verbindung nicht klappt | Schlüssel in „Mein Konto“ prüfen, dann die beiden Befehle unter „Claude im Chat (MCP)“. Bei Claude lässt sich ein Schlüssel nicht ändern, den Connector dort entfernen und neu anlegen. |
 | „Diese Anfrage kam nicht aus Mundwerk" beim Anmelden | Die Adresse passt nicht zu `PUBLIC_ORIGIN` in `docker-compose.yml`. |
