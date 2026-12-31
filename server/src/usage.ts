@@ -4,7 +4,7 @@ import type { MonthUsage } from '../../shared/usage.ts';
 import { StageError } from './errors.ts';
 import type { Settings } from './settings.ts';
 
-export type Purpose = 'recording' | 'tidy' | 'trial';
+export type Purpose = 'recording' | 'tidy' | 'illustration' | 'trial';
 
 export interface Tokens {
   input: number;
@@ -13,6 +13,8 @@ export interface Tokens {
 
 const MONTHS_SHOWN = 12;
 const MICRO = 1_000_000;
+/** What runs on its own stops here, so that something is left for recordings. */
+const AUTOMATIC_SHARE = 0.75;
 
 const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' });
 
@@ -33,11 +35,12 @@ export class Usage {
   }
 
   /** Throws if a limit is reached. Without a user only the one for the month counts. */
-  begin(userId: string | null, purpose: Purpose, model: string, maxCost: number): string {
+  begin(userId: string | null, purpose: Purpose, model: string, maxCost: number, isAutomatic = false): string {
     return this.#db.transaction(() => {
       const day = calendar.format(this.#now());
       const spent = this.#db.prepare<[string], number>('SELECT total(cost) FROM ai_usage WHERE day LIKE ?').pluck().get(`${day.slice(0, 7)}-%`)!;
-      if (spent + maxCost > this.#settings.get('monthLimit') * MICRO) throw new StageError('tidy_month_limit');
+      const limit = this.#settings.get('monthLimit') * MICRO * (isAutomatic ? AUTOMATIC_SHARE : 1);
+      if (spent + maxCost > limit) throw new StageError('tidy_month_limit');
       if (userId) {
         // What failed without costs, such as an overload, does not use up anything.
         const calls = this.#db.prepare<[string, string], number>('SELECT count(*) FROM ai_usage WHERE user_id = ? AND day = ? AND cost > 0').pluck().get(userId, day)!;
@@ -87,20 +90,20 @@ export class Usage {
   /** The latest months first, the current one always. Costs in dollars. */
   months(): MonthUsage[] {
     const rows = this.#db
-      .prepare<[], { month: string; user_id: string | null; name: string | null; calls: number; cost: number; hasEstimate: number }>(
-        `SELECT substr(day, 1, 7) AS month, user_id, users.name, count(*) AS calls, total(cost) AS cost, max(is_estimate) AS hasEstimate
+      .prepare<[], { month: string; user_id: string | null; isPainted: number; name: string | null; calls: number; cost: number; hasEstimate: number }>(
+        `SELECT substr(day, 1, 7) AS month, user_id, user_id IS NULL AND purpose = 'illustration' AS isPainted, users.name, count(*) AS calls, total(cost) AS cost, max(is_estimate) AS hasEstimate
          FROM ai_usage LEFT JOIN users ON users.id = user_id WHERE cost > 0
-         GROUP BY month, user_id ORDER BY month DESC, cost DESC, users.name`,
+         GROUP BY month, user_id, isPainted ORDER BY month DESC, cost DESC, users.name`,
       )
       .all();
     const months = new Map<string, MonthUsage>([[calendar.format(this.#now()).slice(0, 7), { month: '', cost: 0, calls: 0, hasEstimate: false, people: [] }]]);
-    for (const { month, user_id: userId, name, calls, cost, hasEstimate } of rows) {
+    for (const { month, user_id: userId, isPainted, name, calls, cost, hasEstimate } of rows) {
       const entry = months.get(month) ?? { month, cost: 0, calls: 0, hasEstimate: false, people: [] };
       months.set(month, entry);
       entry.cost += cost / MICRO;
       entry.calls += calls;
       entry.hasEstimate ||= hasEstimate === 1;
-      entry.people.push({ id: userId, name, calls, cost: cost / MICRO });
+      entry.people.push({ id: userId, name, isPainted: isPainted === 1, calls, cost: cost / MICRO });
     }
     return [...months].map(([month, entry]) => ({ ...entry, month })).slice(0, MONTHS_SHOWN);
   }

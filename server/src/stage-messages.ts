@@ -38,6 +38,17 @@ const TIDYING: Record<Code, string> = {
   interrupted: 'Das wurde mehrmals unterbrochen. Versuch es noch einmal.',
 };
 
+/** What sounds different for a picture. */
+const PAINTING: Record<Code, string> = {
+  tidy_month_limit: `Für diesen Monat ist das Geld für Claude aufgebraucht. ${ADMIN}`,
+  tidy_day_limit: 'Für heute hast du Claude oft genug gebraucht. Morgen geht es wieder.',
+  tidy_key_missing: `Das Malen ist auf dem Server nicht eingerichtet. ${ADMIN}`,
+  tidy_refused: 'Claude wollte dieses Gericht nicht malen.',
+  tidy_incomplete: 'Claude ist mit dem Bild nicht fertig geworden. Versuch es noch einmal.',
+  picture_unusable: 'Mit der Antwort von Claude ließ sich kein Bild malen. Versuch es noch einmal.',
+  picture_no_blocks: 'Für dieses Gericht fehlen uns die passenden Formen.',
+};
+
 const UNKNOWN = 'Da ist etwas schiefgegangen. Versuch es noch einmal.';
 
 /** Errors only an admin can do something about. */
@@ -49,4 +60,9 @@ const FOR_ADMINS: Record<Code, string> = {
 };
 
 export const describeFailure = (code: Code | null): string => LISTENING[code ?? ''] ?? TIDYING[code ?? ''] ?? UNKNOWN;
+/** For the picture of a recipe. `forAdmins` explains why nothing is painted at the moment. */
+export function describePainting(code: Code | null, forAdmins = false): string {
+  if (forAdmins && code === 'tidy_month_limit') return 'Drei Viertel des Geldes für diesen Monat sind verbraucht. Der Rest bleibt für Aufnahmen und Aufräumen. Im nächsten Monat geht es weiter.';
+  return (forAdmins && FOR_ADMINS[code ?? '']) || (PAINTING[code ?? ''] ?? TIDYING[code ?? ''] ?? UNKNOWN);
+}
 export const describeForAdmins = (code: Code | null): string | null => FOR_ADMINS[code ?? ''] ?? null;

@@ -20,6 +20,7 @@ const isClaude = (origin: string) => /^https:\/\/([a-z0-9-]+\.)*(claude\.ai|clau
 
 interface McpOptions {
   recipes: Recipes;
+  onSaved: () => void;
   keys: McpKeys;
   uploads: PhotoUploads;
   origin: string;
@@ -28,10 +29,10 @@ interface McpOptions {
 }
 
 /** The endpoint for Claude: Streamable HTTP without sessions, one server object per request. */
-export function createMcp({ recipes, keys, uploads, origin, wrongGuesses, now }: McpOptions): Router {
+export function createMcp({ recipes, onSaved, keys, uploads, origin, wrongGuesses, now }: McpOptions): Router {
   const perKey = new RateLimit(PER_KEY, MINUTE, now);
   const handler = createMcpHandler(
-    ({ authInfo }) => createToolServer({ recipes, uploads, origin, findAccess: () => keys.find(authInfo?.token ?? '') }, packageInfo.version),
+    ({ authInfo }) => createToolServer({ recipes, onSaved, uploads, origin, findAccess: () => keys.find(authInfo?.token ?? '') }, packageInfo.version),
     {
       // As much as the app may send, see api.ts.
       maxRequestBodySize: 600_000,

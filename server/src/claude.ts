@@ -11,6 +11,8 @@ const MAX_PAUSE = 60_000;
 
 export interface Request {
   userId: string | null;
+  /** Nobody is waiting for it, so it leaves something of the money for the month to others. */
+  isAutomatic?: boolean;
   purpose: Purpose;
   system: string;
   /** What it is about, as data. */
@@ -99,7 +101,7 @@ export class Claude {
   async ask(request: Request): Promise<Answer> {
     const client = this.#client;
     if (this.problem || !client) throw new StageError('tidy_key_missing');
-    const entry = this.#usage.begin(request.userId, request.purpose, this.model, this.maxCost(request));
+    const entry = this.#usage.begin(request.userId, request.purpose, this.model, this.maxCost(request), request.isAutomatic);
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     const late = AbortSignal.timeout(this.#timeLimit);

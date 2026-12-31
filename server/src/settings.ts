@@ -11,9 +11,11 @@ interface Values {
   monthLimit: number;
   /** Calls of Claude per person and day. */
   dayLimit: number;
+  /** "Bilder automatisch malen". Off until an admin has seen the trial, see SPEC.md. */
+  paintAutomatically: boolean;
 }
 
-const DEFAULTS: Values = { speechService: 'whisper', useWordList: true, monthLimit: 8, dayLimit: 20 };
+const DEFAULTS: Values = { speechService: 'whisper', useWordList: true, monthLimit: 8, dayLimit: 20, paintAutomatically: false };
 
 /** What admins can change while the app is running. */
 export class Settings {

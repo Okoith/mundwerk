@@ -13,6 +13,7 @@ import {
 } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import { SearchIndex } from './search.ts';
+import { describePainting } from './stage-messages.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -28,14 +29,18 @@ interface RecipeRow {
   updated_at: string;
   deleted_at: string | null;
   cover_image_id: string | null;
+  illustration_id: string | null;
+  picture_status: string | null;
+  picture_error: string | null;
   /** All of its categories as JSON, so that lists need no query per recipe. */
   tag_names: string;
 }
 
 const SELECT = `
   SELECT recipes.*, users.name AS author_name,
-    (SELECT json_group_array(name) FROM recipe_tags JOIN tags ON tags.id = tag_id WHERE recipe_id = recipes.id) AS tag_names
-  FROM recipes JOIN users ON users.id = recipes.author_id`;
+    (SELECT json_group_array(name) FROM recipe_tags JOIN tags ON tags.id = tag_id WHERE recipe_id = recipes.id) AS tag_names,
+    illustrations.status AS picture_status, illustrations.error AS picture_error
+  FROM recipes JOIN users ON users.id = recipes.author_id LEFT JOIN illustrations ON illustrations.recipe_id = recipes.id`;
 
 const collator = new Intl.Collator('de');
 
@@ -44,11 +49,19 @@ const summarize = (row: RecipeRow): RecipeSummary => ({
   title: row.title,
   minutes: row.minutes,
   coverImageId: row.cover_image_id,
+  illustrationId: row.illustration_id,
+  isPainting: row.picture_status === 'waiting' || row.picture_status === 'painting',
   tags: (JSON.parse(row.tag_names) as string[]).sort(collator.compare),
   author: { id: row.author_id, name: row.author_name },
 });
 
 const mayEdit = (user: User, row: RecipeRow) => user.is_admin === 1 || row.author_id === user.id;
+
+/** A picture can be painted anew, or again after it was removed or did not work out. */
+const describePicture = ({ illustration_id: imageId, picture_status: status, picture_error: error }: RecipeRow): Recipe['illustration'] => ({
+  canPaint: imageId !== null || status === 'removed' || status === 'failed',
+  error: status === 'failed' ? describePainting(error) : null,
+});
 
 const notFound = () => new HttpError(404, 'Dieses Rezept gibt es nicht mehr.', { code: 'recipe_gone' });
 
@@ -84,6 +97,13 @@ export class Recipes {
     const row = this.#row(id);
     if (!row || row.deleted_at) throw notFound();
     return this.#describe(row, user);
+  }
+
+  /** What a picture is painted from, whoever is asking. Nothing if it is in the trash. */
+  forPicture(id: string): (Pick<RecipeContent, 'title' | 'ingredients' | 'steps' | 'coverImageId'> & { authorId: string }) | undefined {
+    const row = this.#row(id);
+    if (!row || row.deleted_at) return undefined;
+    return { title: row.title, coverImageId: row.cover_image_id, authorId: row.author_id, ...this.#parts(id) };
   }
 
   /** Regardless of case, for the question whether a recipe already exists. */
@@ -241,7 +261,7 @@ export class Recipes {
     const used = this.#usedImages(id);
     const usable = this.#db
       .prepare<[string, string]>(
-        `SELECT 1 FROM images WHERE id = ? AND owner_id = ?
+        `SELECT 1 FROM images WHERE id = ? AND owner_id = ? AND kind = 'photo'
            AND NOT EXISTS (SELECT 1 FROM recipes WHERE cover_image_id = images.id)
            AND NOT EXISTS (SELECT 1 FROM steps WHERE image_id = images.id)`,
       )
@@ -265,12 +285,19 @@ export class Recipes {
       basePortions: row.base_portions,
       updatedAt: row.updated_at,
       canEdit: mayEdit(user, row),
+      illustration: mayEdit(user, row) ? describePicture(row) : null,
       isFavorite: this.#db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND recipe_id = ?').get(user.id, row.id) !== undefined,
+      ...this.#parts(row.id),
+    };
+  }
+
+  #parts(id: string): Pick<RecipeContent, 'ingredients' | 'steps'> {
+    return {
       ingredients: this.#db
         .prepare<[string], { amount: number | null; unit: Unit; entered_unit: Unit; name: string }>(
           'SELECT amount, unit, entered_unit, name FROM ingredients WHERE recipe_id = ? ORDER BY position',
         )
-        .all(row.id)
+        .all(id)
         .map(({ amount, unit, entered_unit, name }) => ({ ...fromBase({ amount, unit }, entered_unit), name })),
       steps: this.#db
         .prepare<[string], { text: string; imageId: string | null; ingredients: string }>(
@@ -279,7 +306,7 @@ export class Recipes {
              FROM step_ingredients JOIN ingredients ON ingredients.id = ingredient_id WHERE step_id = steps.id
            ) AS ingredients FROM steps WHERE recipe_id = ? ORDER BY position`,
         )
-        .all(row.id)
+        .all(id)
         .map((step) => ({ ...step, ingredients: JSON.parse(step.ingredients) as StepIngredient[] })),
     };
   }

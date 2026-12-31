@@ -74,6 +74,10 @@ export class TidyJobs {
     this.#remove(id);
   }
 
+  get isBusy(): boolean {
+    return this.#running.size > 0;
+  }
+
   start(): void {
     this.#isStopped = false;
     for (const id of this.#db.prepare<[], string>("SELECT id FROM tidy_jobs WHERE status = 'waiting' ORDER BY created_at").pluck().all()) this.#begin(id);

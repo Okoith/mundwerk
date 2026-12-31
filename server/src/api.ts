@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
 import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
-import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT } from '../../shared/usage.ts';
+import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT, type PaintingState } from '../../shared/usage.ts';
 import { HttpError } from './errors.ts';
 import {
   MAX_PASSWORD_LENGTH,
@@ -15,6 +15,7 @@ import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
 import { Recipes } from './recipes.ts';
+import type { Illustrations } from './illustrations.ts';
 import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
 import { describeForAdmins } from './stage-messages.ts';
@@ -168,7 +169,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     next();
   });
 
-  api.use('/recipes', createRecipeApi(recipes, services.drafts));
+  api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations));
   api.use('/drafts', createDraftApi(services.drafts));
   api.use('/tidy', createTidyApi(services.tidyJobs));
 
@@ -219,7 +220,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   return api;
 }
 
-function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
+function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -256,10 +257,11 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
     }
     try {
       const user = currentUser(res);
-      const result = recipes.save(id, baseVersion, parseRecipe(recipe), user);
+      recipes.save(id, baseVersion, parseRecipe(recipe), user);
       // A recipe that was told has the id of its draft.
       drafts.saved(id, user);
-      res.json(result);
+      illustrations.wake();
+      res.json(recipes.get(id, user));
     } catch (error) {
       if (error instanceof InputError) throw new HttpError(400, error.message);
       throw error;
@@ -269,6 +271,16 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
   router.delete('/:id', (req, res) => {
     recipes.remove(req.params.id, currentUser(res));
     res.status(204).end();
+  });
+
+  router.post('/:id/illustration', (req, res) => {
+    illustrations.repaint(req.params.id, currentUser(res));
+    res.status(202).json(recipes.get(req.params.id, currentUser(res)));
+  });
+
+  router.delete('/:id/illustration', (req, res) => {
+    illustrations.remove(req.params.id, currentUser(res));
+    res.json(recipes.get(req.params.id, currentUser(res)));
   });
 
   return router;
@@ -339,7 +351,7 @@ function createTidyApi(jobs: TidyJobs): Router {
   return router;
 }
 
-function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers, usage, writer }: Services): Router {
+function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers, usage, writer, illustrations }: Services): Router {
   const admin = Router();
 
   const requireAdmin = (user: User | undefined) => {
@@ -449,7 +461,22 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
     const user = currentUser(res);
     if (monthLimit !== undefined) settings.set('monthLimit', Math.round((monthLimit as number) * 100) / 100, user);
     if (dayLimit !== undefined) settings.set('dayLimit', dayLimit as number, user);
+    if (monthLimit !== undefined) illustrations.retryNow();
     res.json(describeUsage());
+  });
+
+  const describePictures = (): PaintingState => ({ ...illustrations.state(), problem: writer.problem ?? null });
+
+  admin.get('/illustrations', (_req, res) => {
+    res.json(describePictures());
+  });
+
+  admin.patch('/illustrations', (req, res) => {
+    const { isOn } = req.body as Record<string, unknown>;
+    if (typeof isOn !== 'boolean') throw new HttpError(400, 'Diese Änderung geht so nicht.');
+    if (isOn && writer.problem) throw new HttpError(409, writer.problem);
+    illustrations.setAutomatic(isOn, currentUser(res));
+    res.json(describePictures());
   });
 
   admin.get('/trash', (_req, res) => {
@@ -458,6 +485,7 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
 
   admin.post('/trash/:id/restore', (req, res) => {
     recipes.restore(req.params.id);
+    illustrations.wake();
     res.status(204).end();
   });
 

@@ -82,7 +82,7 @@ test('a recording becomes a recipe with questions, and the call is in the ledger
   const { months, monthLimit, dayLimit, problem, model } = await usage();
   assert.deepEqual([monthLimit, dayLimit, problem, model], [8, 20, null, 'claude-sonnet-5-6']);
   assert.deepEqual(months, [
-    { month: '2026-01', cost: COST, calls: 1, hasEstimate: false, people: [{ id: cook.id, name: 'Topflappen', calls: 1, cost: COST }] },
+    { month: '2026-01', cost: COST, calls: 1, hasEstimate: false, people: [{ id: cook.id, name: 'Topflappen', isPainted: false, calls: 1, cost: COST }] },
   ]);
 });
 

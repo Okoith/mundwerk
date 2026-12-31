@@ -46,7 +46,7 @@ export function createApp({ clientDir, ...apiOptions }: AppOptions) {
 
   const uploads = new PhotoUploads(db, new Images(db, dataDir, now), now);
   const wrongGuesses = new RateLimit(20, 15 * 60 * 1000, now);
-  app.use('/mcp', createMcp({ recipes: new Recipes(db, now), keys: new McpKeys(db, now), uploads, origin, wrongGuesses, now }));
+  app.use('/mcp', createMcp({ recipes: new Recipes(db, now), onSaved: () => apiOptions.services.illustrations.wake(), keys: new McpKeys(db, now), uploads, origin, wrongGuesses, now }));
   app.use('/mcp-upload', createPhotoUploadApi(uploads, wrongGuesses));
   // Claude asks here whether there is a login with OAuth. The page of the app would look like a yes.
   app.use('/.well-known', () => {

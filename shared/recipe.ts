@@ -58,6 +58,10 @@ export interface RecipeSummary {
   title: string;
   minutes: number | null;
   coverImageId: string | null;
+  /** The painted picture. Only shown without a photo. */
+  illustrationId: string | null;
+  /** One is on its way. The old one stays until then. */
+  isPainting: boolean;
   tags: string[];
   author: { id: string; name: string };
 }
@@ -65,6 +69,8 @@ export interface RecipeSummary {
 export interface Recipe extends RecipeSummary, RecipeContent {
   updatedAt: string;
   canEdit: boolean;
+  /** Only for those who may do something about it. */
+  illustration: { canPaint: boolean; error: string | null } | null;
   isFavorite: boolean;
 }
 

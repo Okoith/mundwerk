@@ -122,6 +122,8 @@ function followIngredients({ ingredients, steps }: Recipe, changed: { name: stri
 
 export interface ToolContext {
   recipes: Recipes;
+  /** A new recipe without a photo may be waiting for a painted picture now. No tool pays for anything itself. */
+  onSaved: () => void;
   uploads: PhotoUploads;
   origin: string;
   /** Asked again for every call, the key may just have been revoked. */
@@ -129,7 +131,7 @@ export interface ToolContext {
 }
 
 /** The tools for Claude. They only translate: rights, limits and units are checked by the same code as in the app. */
-export function createToolServer({ recipes, uploads, origin, findAccess }: ToolContext, version: string): McpServer {
+export function createToolServer({ recipes, onSaved, uploads, origin, findAccess }: ToolContext, version: string): McpServer {
   const server = new McpServer({ name: 'mundwerk', title: 'Mundwerk', version }, { instructions: INSTRUCTIONS });
 
   const link = (id: string) => `${origin}/rezepte/${id}`;
@@ -274,7 +276,9 @@ export function createToolServer({ recipes, uploads, origin, findAccess }: ToolC
           `Nicht gespeichert, diesen Namen gibt es schon: ${existing} Frag den Menschen, was er möchte: das vorhandene eigene Rezept mit update_recipe ändern, einen anderen Namen nehmen oder trotzdem ein zweites anlegen. Beim Zweiten ruf create_recipe noch einmal auf, mit diesen Ids in confirmedSameTitleIds.`,
         );
       }
-      return saved('Gespeichert.', recipes.save(randomUUID(), null, content, user));
+      const recipe = recipes.save(randomUUID(), null, content, user);
+      onSaved();
+      return saved('Gespeichert.', recipe);
     },
   );
 
@@ -316,7 +320,9 @@ export function createToolServer({ recipes, uploads, origin, findAccess }: ToolC
           );
         }
       }
-      return saved('Gespeichert.', recipes.save(id, baseVersion, content, user));
+      const recipe = recipes.save(id, baseVersion, content, user);
+      onSaved();
+      return saved('Gespeichert.', recipe);
     },
   );
 
