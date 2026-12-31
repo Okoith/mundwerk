@@ -78,6 +78,15 @@ export interface TrashedRecipe extends RecipeSummary {
   daysLeft: number;
 }
 
+/** A category as admins see it. */
+export interface Category {
+  id: string;
+  name: string;
+  recipes: number;
+  /** Those in the trash follow along, but nobody sees them. */
+  trashed: number;
+}
+
 /** Input that cannot be saved. The message is for the person typing. */
 export class InputError extends Error {
   /** "title", "minutes", "ingredient-0", "step-2" ... */
@@ -157,6 +166,10 @@ function readStepIngredients(value: unknown, field: string, positions: (number |
   });
 }
 
+export function readTagName(value: unknown): string {
+  return readText(value, 'tags', 'Die Kategorie', LIMITS.tagName);
+}
+
 /**
  * Cleans up and checks a recipe. Empty lines are dropped, everything else must fit.
  * Only what is still being written may be without a name.
@@ -203,7 +216,7 @@ export function parseRecipe(input: unknown, { needsTitle = true } = {}): RecipeC
   if (!Array.isArray(data.tags)) throw new InputError('tags', 'Die Kategorien fehlen.');
   const tags = new Map<string, string>();
   for (const value of data.tags) {
-    const name = readText(value, 'tags', 'Die Kategorie', LIMITS.tagName);
+    const name = readTagName(value);
     if (name && !tags.has(textKey(name))) tags.set(textKey(name), name);
   }
   if (tags.size > LIMITS.tags) throw new InputError('tags', `Das sind zu viele Kategorien. Höchstens ${LIMITS.tags} gehen.`);

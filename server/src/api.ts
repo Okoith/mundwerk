@@ -1,7 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
 import { pdfFileName } from '../../shared/pdf.ts';
-import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
+import { InputError, isId, parseRecipe, readTagName, textKey } from '../../shared/recipe.ts';
 import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT, type PaintingState } from '../../shared/usage.ts';
 import { HttpError } from './errors.ts';
 import {
@@ -515,6 +515,34 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
     if (isOn && writer.problem) throw new HttpError(409, writer.problem);
     illustrations.setAutomatic(isOn, currentUser(res));
     res.json(describePictures());
+  });
+
+  admin.get('/categories', (_req, res) => {
+    res.json(recipes.categories());
+  });
+
+  admin.patch('/categories/:id', (req, res) => {
+    let name: string;
+    try {
+      name = readTagName((req.body as Record<string, unknown>).name);
+    } catch (error) {
+      if (error instanceof InputError) throw new HttpError(400, error.message);
+      throw error;
+    }
+    if (!name) throw new HttpError(400, 'Gib der Kategorie einen Namen.');
+    recipes.renameCategory(req.params.id, name);
+    res.json(recipes.categories());
+  });
+
+  admin.post('/categories/:id/merge', (req, res) => {
+    const { into } = req.body as Record<string, unknown>;
+    recipes.mergeCategory(req.params.id, typeof into === 'string' ? into : '');
+    res.json(recipes.categories());
+  });
+
+  admin.delete('/categories/:id', (req, res) => {
+    recipes.removeCategory(req.params.id);
+    res.json(recipes.categories());
   });
 
   admin.get('/trash', (_req, res) => {

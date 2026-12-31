@@ -5,6 +5,7 @@ import { ToastProvider } from './components/Toast.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { ClaudePage } from './pages/ClaudePage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
+import { CategoriesPage } from './pages/CategoriesPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
@@ -94,6 +95,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                     <Route path="/verwaltung/spracherkennung" element={<SpeechPage />} />
                     <Route path="/verwaltung/bilder" element={<PicturesPage />} />
                     <Route path="/verwaltung/ki-verbrauch" element={<UsagePage />} />
+                    <Route path="/verwaltung/kategorien" element={<CategoriesPage />} />
                     <Route path="/verwaltung/papierkorb" element={<TrashPage />} />
                     <Route path="/verwaltung/benutzer" element={<UsersPage />} />
                     <Route path="/verwaltung/benutzer/neu" element={<NewUserPage />} />

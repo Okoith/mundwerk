@@ -17,6 +17,9 @@ export function AdminPage() {
         <LinkCard to="/verwaltung/ki-verbrauch" title="KI-Verbrauch">
           Was Aufräumen und Malen kosten, und die Obergrenzen
         </LinkCard>
+        <LinkCard to="/verwaltung/kategorien" title="Kategorien">
+          Umbenennen, zusammenlegen und entfernen
+        </LinkCard>
         <LinkCard to="/verwaltung/papierkorb" title="Papierkorb">
           Gelöschte Rezepte zurückholen
         </LinkCard>
