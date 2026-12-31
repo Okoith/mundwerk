@@ -14,6 +14,7 @@ import { DraftPage } from './pages/DraftPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
 import { FirstPasswordPage } from './pages/FirstPasswordPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
+import { InstallPage } from './pages/InstallPage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
@@ -101,6 +102,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />
                 <Route path="/konto/passwort" element={<PasswordPage />} />
+                <Route path="/konto/installieren" element={<InstallPage />} />
                 <Route path="/konto/claude" element={<ClaudePage />} />
                 {/* Only tidies up the menu. The server checks the rights. */}
                 {isAdmin && (

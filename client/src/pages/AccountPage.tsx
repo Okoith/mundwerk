@@ -2,6 +2,7 @@ import { useLocation } from 'react-router';
 import { LinkCard } from '../components/LinkCard.tsx';
 import { LogoutButton } from '../components/LogoutButton.tsx';
 import { Page } from '../components/Page.tsx';
+import { isInstalled } from '../install.ts';
 import { useSession } from '../session.tsx';
 import { VersionInfo } from '../components/Update.tsx';
 
@@ -23,6 +24,11 @@ export function AccountPage() {
         <LinkCard to="/konto/claude" title="Mit Claude verbinden">
           Rezepte im Chat suchen und aufschreiben
         </LinkCard>
+        {!isInstalled && (
+          <LinkCard to="/konto/installieren" title="Zum Home-Bildschirm hinzufügen">
+            Mundwerk wie eine App öffnen
+          </LinkCard>
+        )}
         {isAdmin && (
           <LinkCard to="/verwaltung" title="Verwaltung">
             Nur für Admins

@@ -380,9 +380,13 @@ installierten App.
   Anleitung über das Menü des Browsers.
 - **iPhone und iPad:** Webseiten können dort nichts öffnen, was installiert. Auch das Teilen-Menü
   aus `navigator.share` hilft nicht, darin fehlt der Punkt. Der Knopf zeigt deshalb eine Anleitung
-  mit gezeichneten Symbolen in der Reihenfolge des Browsers: Teilen, „Zum Home-Bildschirm", „Als
-  Web-App öffnen" anlassen, Hinzufügen. Wo der Teilen-Knopf sitzt, hängt von iOS und Browser ab. Die
-  Anleitung nennt den üblichen Ort und auch den Weg über „•••".
+  mit gezeichneten Symbolen in der Reihenfolge des Browsers. Wortlaut aus Apples Benutzerhandbüchern
+  für [iPhone](https://support.apple.com/de-de/guide/iphone/iphea86e5236/ios) und
+  [iPad](https://support.apple.com/de-de/guide/ipad/ipad8f1f7a29/ipados), nachgesehen am 31.12.2026:
+  - **iPhone:** „•••" neben der Adresse (iOS 26 „Mehr", iOS 27 „Seitenmenü"), „Teilen", „Zu
+    Home-Bildschirm hinzufügen". Je nach Layout von Safari liegt „Teilen" schon in der Leiste.
+  - **iPad:** „Teilen", „Mehr anzeigen", „Zum Home-Bildschirm".
+  - Beide: „Als Web-App öffnen" anlassen, „Hinzufügen".
 - Danach muss man sich in der installierten App einmal neu anmelden. Das steht dabei.
 - In Browsern innerhalb anderer Apps steht: „Öffne diese Seite in Safari" oder „in Chrome", mit
   Knopf zum Kopieren der Adresse.
