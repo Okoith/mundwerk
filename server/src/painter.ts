@@ -18,6 +18,10 @@ interface Wish {
   /** By itself and not because someone asked for it. */
   isAutomatic?: boolean;
   purpose?: 'illustration' | 'trial';
+  /** The same one always gets the same of the grounds that Claude finds fitting. */
+  key: string;
+  /** What was paid for, before anybody has checked it. */
+  onAnswer?: (answer: Answer) => void;
   signal?: AbortSignal | undefined;
 }
 
@@ -33,7 +37,7 @@ export class Painter {
     return this.claude.problem;
   }
 
-  async compose(recipe: Pick<RecipeContent, 'title' | 'ingredients' | 'steps'>, { userId, isAutomatic = false, purpose = 'illustration', signal }: Wish): Promise<{ scene: Scene; answer: Answer }> {
+  async compose(recipe: Pick<RecipeContent, 'title' | 'ingredients' | 'steps'>, { userId, key, isAutomatic = false, purpose = 'illustration', onAnswer, signal }: Wish): Promise<{ scene: Scene; answer: Answer }> {
     const answer = await this.claude.ask({
       userId,
       isAutomatic,
@@ -44,9 +48,10 @@ export class Painter {
       schema: SCENE_SCHEMA,
       maxTokens: MAX_TOKENS,
     });
+    onAnswer?.(answer);
     let scene: Scene | null;
     try {
-      scene = readScene(answer.data);
+      scene = readScene(answer.data, key);
     } catch (error) {
       if (!(error instanceof SceneError)) throw error;
       console.error(`Picture refused: ${error.message}`);

@@ -3,7 +3,7 @@
 // refused. The same scene always gives the same picture.
 import { createHash } from 'node:crypto';
 import { type Area, COVERS, type CoverName, MAINS, type MainName, scatter } from './picture-parts.ts';
-import { PIECES, type Piece, type PieceName, type Random, box, circle, line, n, oval, path } from './picture-pieces.ts';
+import { PIECES, type Piece, type PieceName, type Random, box, circle, line, n, oneOf, oval, path } from './picture-pieces.ts';
 import { DISHES, DISH_TONES, type DishTone, GROUNDS, GROUND_TONES, type GroundTone, TONES, TONE_NAMES, type ToneName } from './picture-tones.ts';
 
 export const COVER_NAMES = Object.keys(COVERS) as CoverName[];
@@ -18,6 +18,7 @@ export const SIZES = ['small', 'normal', 'large'] as const;
 export const COUNTS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 45, 60, 100, 150] as const;
 export const CUTLERY = ['none', 'fork', 'spoon'] as const;
 export const MAX_LAYERS = 12;
+const PATTERNS = ['cloth', 'wood'] as const;
 
 export interface Layer {
   block: CoverName | MainName | PieceName;
@@ -28,7 +29,7 @@ export interface Layer {
 }
 
 export interface Scene {
-  ground: { pattern: 'cloth' | 'wood'; tone: GroundTone };
+  ground: { pattern: (typeof PATTERNS)[number]; tone: GroundTone };
   vessel: { kind: (typeof VESSELS)[number]; tone: DishTone; filling: ToneName | 'none' };
   cutlery: (typeof CUTLERY)[number];
   /** From the bottom to the top. */
@@ -41,7 +42,8 @@ const choice = (values: readonly (string | number)[], description?: string) => (
 /** See https://platform.claude.com/docs/en/build-with-claude/structured-outputs. */
 export const SCENE_SCHEMA = object({
   fits: { type: 'boolean', description: 'false, wenn sich das Gericht mit diesen Bausteinen nicht erkennbar darstellen lässt.' },
-  ground: object({ pattern: choice(['cloth', 'wood']), tone: choice(GROUND_TONES) }),
+  // Three fields and not a list, because the API cannot promise how long a list is.
+  grounds: object(Object.fromEntries(['first', 'second', 'third'].map((name) => [name, object({ pattern: choice(PATTERNS), tone: choice(GROUND_TONES) })]))),
   vessel: object({ kind: choice(VESSELS), tone: choice(DISH_TONES), filling: choice(['none', ...TONE_NAMES], 'Farbe von Suppe, Soße oder Brei, die das Gefäß ganz füllt.') }),
   cutlery: choice(CUTLERY),
   layers: {
@@ -65,16 +67,39 @@ function readChoice<T extends string | number>(value: unknown, choices: readonly
   return value as T;
 }
 
-/** The API checks the schema as well, but nothing here relies on it. Null if no block fits. */
-export function readScene(data: unknown): Scene | null {
-  const { fits, ground, vessel, cutlery, layers } = readObject(data, ['fits', 'ground', 'vessel', 'cutlery', 'layers']);
+function readGround(value: unknown): Scene['ground'] {
+  const { pattern, tone } = readObject(value, ['pattern', 'tone']);
+  return { pattern: readChoice(pattern, PATTERNS, 'pattern'), tone: readChoice(tone, GROUND_TONES, 'ground') };
+}
+
+/**
+ * One of the three that Claude finds fitting. First cloth or wood, then the tone: Claude
+ * likes cloth so much that a plain choice of three would hardly ever show wood.
+ */
+function chooseGround(value: unknown, key: string): Scene['ground'] {
+  const { first, second, third } = readObject(value, ['first', 'second', 'third']);
+  const grounds = [first, second, third].map(readGround);
+  const random = seeded(`ground ${key}`);
+  const pattern = oneOf(random, PATTERNS);
+  const ground = oneOf(random, grounds.filter((one) => one.pattern === pattern));
+  // Every tone exists in both patterns.
+  return ground ?? { ...oneOf(random, grounds), pattern };
+}
+
+/**
+ * The API checks the schema as well, but nothing here relies on it. Null if no block fits.
+ * The same key always gets the same ground. Kept scenes have only the chosen one, and so
+ * have the answers from before there was a choice.
+ */
+export function readScene(data: unknown, key = ''): Scene | null {
+  const { fits, ground, grounds, vessel, cutlery, layers } = readObject(data, ['fits', 'ground', 'grounds', 'vessel', 'cutlery', 'layers']);
   if (typeof fits !== 'boolean') throw new SceneError('fits is missing');
+  if (ground !== undefined && grounds !== undefined) throw new SceneError('two kinds of ground');
   if (!fits) return null;
-  const { pattern, tone } = readObject(ground, ['pattern', 'tone']);
   const { kind, tone: dish, filling } = readObject(vessel, ['kind', 'tone', 'filling']);
   if (!Array.isArray(layers) || layers.length < 1 || layers.length > MAX_LAYERS) throw new SceneError('wrong number of layers');
   return {
-    ground: { pattern: readChoice(pattern, ['cloth', 'wood'], 'pattern'), tone: readChoice(tone, GROUND_TONES, 'ground') },
+    ground: ground === undefined ? chooseGround(grounds, key) : readGround(ground),
     vessel: { kind: readChoice(kind, VESSELS, 'vessel'), tone: readChoice(dish, DISH_TONES, 'dish'), filling: readChoice(filling, ['none', ...TONE_NAMES], 'filling') },
     cutlery: readChoice(cutlery, CUTLERY, 'cutlery'),
     layers: layers.map((layer) => {
@@ -201,18 +226,86 @@ const put = (x: number, y: number, turn: number, scale: number, body: string, mo
 const place = (drawn: { body: string; outline?: string }, x: number, y: number, turn: number, scale: number, height: number) =>
   (drawn.outline ? put(x + height * 0.6, y + height, turn, scale, drawn.outline.replaceAll('fill=""', `fill="${SHADE}"`).replaceAll('stroke=""', `stroke="${SHADE}"`), ' opacity=".24"') : '') + put(x, y, turn, scale, drawn.body);
 
-function drawPieces(piece: Piece, layer: Layer, dish: Area, random: Random): string {
+/** Where a thing lies, and how far it reaches from there. For the tests. */
+export interface Spot {
+  block: Layer['block'];
+  x: number;
+  y: number;
+  scale: number;
+  reach: number;
+}
+
+/** Look wrong on top of each other. Everything else forms heaps, or melts together. */
+const APART = new Set<PieceName>(['fried-eggs', 'egg-halves', 'dumplings', 'meatballs', 'meat-slices', 'ravioli', 'butter-pats', 'cream-dollops', 'scoops', 'lemon-slices', 'cookies', 'star-cookies', 'muffins', 'bread-rolls', 'bread-slices']);
+/** Of two radiuses. Less than this is more than a slight overlap. */
+const APART_ENOUGH = 0.86;
+
+type Places = [number, number][];
+function closest(places: Places): number {
+  let least = Infinity;
+  for (let a = 0; a < places.length; a += 1) for (let b = a + 1; b < places.length; b += 1) least = Math.min(least, (places[a]![0] - places[b]![0]) ** 2 + (places[a]![1] - places[b]![1]) ** 2);
+  return Math.sqrt(least);
+}
+
+/** Pushes things away from each other until they are `gap` apart or there is no more room. */
+function spread(places: Places, gap: number, hold: (x: number, y: number) => [number, number]): Places {
+  const moved = places.map(([x, y]) => hold(x, y));
+  for (let round = 0; round < 40 && closest(moved) < gap - 0.5; round += 1) {
+    for (let a = 0; a < moved.length; a += 1) {
+      for (let b = a + 1; b < moved.length; b += 1) {
+        const [dx, dy] = [moved[b]![0] - moved[a]![0], moved[b]![1] - moved[a]![1]];
+        if (dx * dx + dy * dy >= gap * gap) continue;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        // In the very same place there is no direction, so any will do.
+        const [ux, uy] = distance > 0.01 ? [dx / distance, dy / distance] : [Math.cos(a + b), Math.sin(a + b)];
+        const push = (gap - distance) / 2 + 0.1;
+        moved[a] = hold(moved[a]![0] - ux * push, moved[a]![1] - uy * push);
+        moved[b] = hold(moved[b]![0] + ux * push, moved[b]![1] + uy * push);
+      }
+    }
+  }
+  return moved;
+}
+
+/** Back into the area, on the shortest way for something round. */
+function holdIn({ x, y, rx, ry, isRound }: Area): (px: number, py: number) => [number, number] {
+  return (px, py) => {
+    if (!isRound) return [Math.min(Math.max(px, x - rx), x + rx), Math.min(Math.max(py, y - ry), y + ry)];
+    const far = Math.hypot((px - x) / rx, (py - y) / ry);
+    return far <= 1 ? [px, py] : [x + (px - x) / far, y + (py - y) / far];
+  };
+}
+
+const shrink = (area: Area, by: number): Area => ({ ...area, rx: Math.max(area.rx - by, 1), ry: Math.max(area.ry - by, 1) });
+/** How far a thing reaches at most, see "reach" in picture-pieces.ts. */
+const reachOf = (piece: Piece) => piece.reach ?? piece.radius * 1.2;
+
+interface Drawing {
+  body: string;
+  spots: Spot[];
+}
+
+/** `rim` is the edge of the large part below, if everything has to stay on it. */
+function drawPieces(name: PieceName, layer: Layer, dish: Area, random: Random, thinner: number, rim?: Area): Drawing {
+  const piece: Piece = PIECES[name];
   const tone = TONES[layer.tone === 'own' ? piece.tone : layer.tone];
-  const scale = SCALE[layer.size];
-  const radius = piece.radius * scale;
+  let scale = SCALE[layer.size] * (piece.radius >= LARGE ? thinner : 1);
+  if (rim) scale = Math.min(scale, (0.65 * Math.min(rim.rx, rim.ry)) / reachOf(piece));
   const area = areaOf(dish, layer.place);
+  const isApart = APART.has(name);
   // Nothing hangs over the edge.
-  const inside = { ...area, rx: Math.max(area.rx - radius * 0.8, 1), ry: Math.max(area.ry - radius * 0.8, 1) };
+  const room = () => shrink(area, piece.radius * scale * 0.8);
+  const hold = () => {
+    const [inside, onTop] = [holdIn(room()), rim ? holdIn(shrink(rim, reachOf(piece) * scale)) : undefined];
+    return (x: number, y: number): [number, number] => (onTop ? onTop(...inside(x, y)) : inside(x, y));
+  };
   // More than two layers of it would only be a waste of memory.
   const space = (area.isRound ? Math.PI : 4) * area.rx * area.ry;
-  const count = Math.min(layer.count, Math.max(1, Math.ceil((2 * space) / (Math.PI * radius ** 2))));
-  let places: [number, number][];
+  const most = Math.max(1, Math.ceil((2 * space) / (Math.PI * (piece.radius * scale) ** 2)));
+  const count = isApart ? layer.count : Math.min(layer.count, most);
+  let places: Places;
   if (layer.place === 'edge') {
+    const inside = room();
     const shift = random() * 2 * Math.PI;
     places = Array.from({ length: count }, (_, index) => {
       const angle = shift + (index * 2 * Math.PI) / count;
@@ -220,16 +313,31 @@ function drawPieces(piece: Piece, layer: Layer, dish: Area, random: Random): str
     });
   } else if (count === 1) places = [[area.x, area.y]];
   // Few things spread out, many lie side by side.
-  else places = scatter(random, count, inside, Math.max(radius * 1.75, 0.8 * Math.sqrt(space / count)));
+  else places = scatter(random, count, room(), Math.max(piece.radius * scale * 1.75, 0.8 * Math.sqrt(space / count)));
+  if (rim) places = places.map(([x, y]) => hold()(x, y));
+  if (isApart) {
+    const gap = () => 2 * piece.radius * scale * APART_ENOUGH;
+    // No arrangement gets more than this into the area, so nothing larger has to be tried.
+    if (closest(places) < gap() - 0.5) scale = Math.min(scale, Math.sqrt((0.85 * space) / (Math.PI * count)) / (piece.radius * APART_ENOUGH));
+    // First they move, then they get smaller. None is left out.
+    while (closest(places) < gap() - 0.5) {
+      places = spread(places, gap(), hold());
+      if (closest(places) < gap() - 0.5) scale *= 0.95;
+    }
+  }
+  const radius = piece.radius * scale;
   // Further down in the picture is further in front.
   if (radius > 12) places.sort((a, b) => a[1] - b[1]);
-  return places.map(([x, y]) => place(piece.draw(tone, random), x, y, piece.isUpright ? 0 : random() * 360, scale, Math.min(2 + radius * 0.13, 6))).join('');
+  return {
+    body: places.map(([x, y]) => place(piece.draw(tone, random), x, y, piece.isUpright ? 0 : random() * 360, scale, Math.min(2 + radius * 0.13, 6))).join(''),
+    spots: places.map(([x, y]) => ({ block: name, x, y, scale, reach: reachOf(piece) * scale })),
+  };
 }
 
 /** Up to this many large parts next to each other: columns and rows. */
 const GRIDS: [number, number, number][] = [[1, 1, 1], [2, 1, 2], [4, 2, 2], [6, 2, 3], [9, 3, 3], [12, 3, 4]];
 
-function drawMains(name: MainName, layer: Layer, dish: Area, random: Random): string {
+function drawMains(name: MainName, layer: Layer, dish: Area, random: Random): Drawing {
   const main = MAINS[name];
   const tone = TONES[layer.tone === 'own' ? main.tone : layer.tone];
   const area = areaOf(dish, layer.place);
@@ -241,16 +349,61 @@ function drawMains(name: MainName, layer: Layer, dish: Area, random: Random): st
   const fit = count === 1 ? Math.min(area.rx, area.ry * (isRoundOne ? 1 : 1.5)) : Math.min(w * 1.02, h * (isRoundOne ? 1.02 : 1.9));
   const scale = (fit / 100) * (count === 1 && layer.place === 'all' && layer.size === 'large' ? 1.08 : layer.size === 'large' ? 1.15 : SCALE[layer.size]);
   const squeeze = area.isRound && count > 2 ? 0.86 : 1;
-  return Array.from({ length: count }, (_, index) => {
+  const spots: Spot[] = [];
+  const body = Array.from({ length: count }, (_, index) => {
     const row = Math.floor(index / columns);
     const inRow = row === rows - 1 || (row + 1) * columns > count ? count - row * columns : columns;
     const column = index - row * columns;
     const used = Math.ceil(count / columns);
     const x = area.x + (column - (inRow - 1) / 2) * 2 * w * squeeze;
     const y = area.y + (row - (used - 1) / 2) * 2 * h * squeeze;
+    spots.push({ block: name, x, y, scale, reach: 100 * scale });
     return place(main.draw(tone, random), x, y, (random() - 0.5) * (isRoundOne ? 40 : 18), scale, 6);
   }).join('');
+  return { body, spots };
 }
+
+/** From this radius on a piece counts as large. Lentils, peas and herbs are smaller. */
+const LARGE = 11;
+/** What large pieces may hide of a soup, as a share of it. */
+const HIDDEN = 0.3;
+/** A salad may well have a colour below, but nobody has to see that. */
+const SALAD = new Set<Layer['block']>(['salad-leaves', 'cucumber-slices']);
+
+const isSoup = ({ vessel, layers }: Scene) =>
+  ['bowl', 'small-bowl', 'pot'].includes(vessel.kind) && (vessel.filling !== 'none' || (layers.some(({ block }) => block === 'lentils') && !layers.some(({ block }) => block in MAINS))) && !layers.some(({ block }) => SALAD.has(block));
+
+/** How much smaller large pieces have to be, so that the soup below can still be seen. */
+function thinning({ layers }: Scene, dish: Area): number {
+  const hidden = layers.reduce((sum, { block, count, size }) => {
+    const radius = block in PIECES ? PIECES[block as PieceName].radius : 0;
+    // Hardly anything is as round as its radius says.
+    return radius >= LARGE ? sum + count * Math.PI * (radius * SCALE[size]) ** 2 * 0.8 : sum;
+  }, 0);
+  return Math.min(1, Math.sqrt((HIDDEN * Math.PI * dish.rx * dish.ry) / hidden));
+}
+
+/**
+ * A pizza is the dish and not a part of it. These fill the vessel whatever Claude says
+ * about their size, and what comes later lies on them and not on the vessel. As parts of
+ * their reach: the middle of the top, how far the topping goes, and how far the edge.
+ */
+const BASES: Partial<Record<MainName, { y: number; top: [number, number]; rim: [number, number] }>> = {
+  pizzas: { y: 0, top: [0.82, 0.82], rim: [0.95, 0.95] },
+  cakes: { y: 0, top: [0.9, 0.9], rim: [0.98, 0.98] },
+  pancakes: { y: -0.08, top: [0.82, 0.78], rim: [0.85, 0.81] },
+  flatbreads: { y: 0, top: [0.86, 0.79], rim: [0.9, 0.83] },
+  omelettes: { y: -0.17, top: [0.76, 0.42], rim: [0.8, 0.46] },
+};
+
+/** The only large part, if it is one of these. Bread beside a soup is not the dish. */
+function findBase(scene: Scene): Layer | undefined {
+  const [main, ...others] = scene.layers.filter(({ block }) => block in MAINS);
+  return main && others.length === 0 && main.count === 1 && main.block in BASES && !isSoup(scene) ? main : undefined;
+}
+
+/** Boards and tins are rectangles, there is some more room up and down. */
+const fill = (dish: Area): Area => (dish.isRound ? dish : { ...dish, rx: dish.rx * 1.12, ry: dish.ry * 1.12 });
 
 function drawCutlery(kind: Scene['cutlery'], vessel: Scene['vessel']['kind']): string {
   // There is only room beside something round without a handle.
@@ -260,17 +413,39 @@ function drawCutlery(kind: Scene['cutlery'], vessel: Scene['vessel']['kind']): s
 }
 const FORK = '<rect x="-4" y="20" width="8" height="150" rx="4"/><path d="M-14 -30v34q0 20 14 20t14 -20v-34h-5v30h-6v-30h-6v30h-6v-30Z"/>';
 
-/** The picture as SVG, 400 × 300. */
-export function drawScene(scene: Scene): string {
+/** The picture, and where everything in it lies, layer by layer. */
+export function arrange(scene: Scene): { svg: string; spots: Spot[][]; top: Area | undefined } {
   const random = seeded(JSON.stringify(scene));
   const { body, area } = drawVessel(scene.vessel);
-  const layers = scene.layers.map((layer) => {
-    if (layer.block in COVERS) {
-      const cover = COVERS[layer.block as CoverName];
-      return cover.draw(areaOf(area, layer.place), TONES[layer.tone === 'own' ? cover.tone : layer.tone], random);
+  const base = findBase(scene);
+  const isStew = isSoup(scene);
+  const thinner = isStew ? thinning(scene, area) : 1;
+  let top: { area: Area; rim: Area } | undefined;
+  const layers = scene.layers.map((layer): Drawing => {
+    const { block } = layer;
+    // The top of a pizza ends before its edge, so there is no edge left to keep free.
+    if (top && layer.place === 'inner') layer = { ...layer, place: 'all' };
+    if (block in COVERS) {
+      const cover = COVERS[block as CoverName];
+      return { body: cover.draw(areaOf(top?.area ?? area, layer.place), TONES[layer.tone === 'own' ? cover.tone : layer.tone], random), spots: [] };
     }
-    if (layer.block in MAINS) return drawMains(layer.block as MainName, layer, area, random);
-    return drawPieces(PIECES[layer.block as PieceName], layer, area, random);
+    // In one heap they would hide the middle of a soup, however small they are.
+    if (isStew && layer.count > 1 && ['inner', 'middle'].includes(layer.place)) layer = { ...layer, place: 'all' };
+    if (block in PIECES) return drawPieces(block as PieceName, layer, top?.area ?? area, random, thinner, top?.rim);
+    if (layer !== base) return drawMains(block as MainName, layer, area, random);
+    const drawn = drawMains(block as MainName, { ...layer, place: 'all', size: 'normal' }, fill(area), random);
+    const { x, y, reach } = drawn.spots[0]!;
+    const part = BASES[block as MainName]!;
+    const on = ([wide, high]: [number, number]): Area => ({ x, y: y + part.y * reach, rx: wide * reach, ry: high * reach, isRound: true });
+    top = { area: on(part.top), rim: on(part.rim) };
+    return drawn;
   });
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">${drawGround(scene.ground)}${drawCutlery(scene.cutlery, scene.vessel.kind)}${body}${layers.join('')}</svg>`;
+  return {
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">${drawGround(scene.ground)}${drawCutlery(scene.cutlery, scene.vessel.kind)}${body}${layers.map((layer) => layer.body).join('')}</svg>`,
+    spots: layers.map((layer) => layer.spots),
+    top: top?.rim,
+  };
 }
+
+/** The picture as SVG, 400 × 300. */
+export const drawScene = (scene: Scene): string => arrange(scene).svg;

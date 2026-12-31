@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { render } from '../src/painter.ts';
 import { PICTURE_PROMPT, describeForPicture } from '../src/picture-prompt.ts';
 import { drawOverview } from '../src/picture-overview.ts';
-import { COUNTS, COVER_NAMES, CUTLERY, MAIN_NAMES, MAX_LAYERS, PIECE_NAMES, PLACES, SCENE_SCHEMA, SIZES, type Scene, SceneError, VESSELS, drawScene, readScene } from '../src/picture-scene.ts';
+import { COUNTS, COVER_NAMES, CUTLERY, MAIN_NAMES, MAX_LAYERS, PIECE_NAMES, PLACES, SCENE_SCHEMA, SIZES, type Scene, SceneError, VESSELS, arrange, drawScene, readScene } from '../src/picture-scene.ts';
 import { DISH_TONES, GROUND_TONES, TONE_NAMES } from '../src/picture-tones.ts';
 import { tempDir } from './helpers.ts';
-import { ANSWERS } from './picture-answers.ts';
+import { ANSWERS, MISTAKES } from './picture-answers.ts';
 
 const salad = ANSWERS['Griechischer Salat']!;
 const changed = (change: (answer: any) => void) => {
@@ -113,4 +114,145 @@ test('draws two files in a process of its own, and a sheet with names', async (t
   assert.deepEqual(sizes.map(({ format, width, height }) => [format, width, height]), [['webp', 1600, 1200], ['webp', 800, 600]]);
   await drawOverview([{ name: 'Rinderroulade mit Rotkohl und Klößen', picture: small }, { name: 'Käsekuchen', picture: null }], 2, sheet);
   assert.equal((await sharp(sheet).metadata()).format, 'png');
+});
+
+const BASES = ['pizzas', 'cakes', 'pancakes', 'flatbreads', 'omelettes'] as const;
+const scene = (kind: Scene['vessel']['kind'], layers: [Scene['layers'][number]['block'], (typeof COUNTS)[number], (typeof PLACES)[number], (typeof SIZES)[number]?][], filling: Scene['vessel']['filling'] = 'none'): Scene => ({
+  ground: { pattern: 'wood', tone: 'blue' },
+  vessel: { kind, tone: 'cream', filling },
+  cutlery: 'none',
+  layers: layers.map(([block, count, place, size = 'normal']) => ({ block, tone: 'own', count, size, place })),
+});
+const mistake = (name: string) => readScene(MISTAKES[name])!;
+
+/** Everything from the second layer on, and nothing of it past the edge of the first. */
+function assertOnTop({ spots, top }: ReturnType<typeof arrange>, what: string): void {
+  assert.ok(top, what);
+  for (const { block, x, y, reach } of spots.slice(1).flat()) {
+    for (let angle = 0; angle < 2 * Math.PI; angle += 0.4) {
+      const far = Math.hypot((x + reach * Math.cos(angle) - top.x) / top.rx, (y + reach * Math.sin(angle) - top.y) / top.ry);
+      assert.ok(far < 1.04, `${what}: ${block} reaches ${far.toFixed(2)}`);
+    }
+  }
+}
+const nearest = (spots: { x: number; y: number }[]) => Math.min(...spots.flatMap((one, index) => spots.slice(index + 1).map((other) => Math.hypot(one.x - other.x, one.y - other.y))));
+
+test('the mistakes of the trial: pizza, cheesecake and pancakes fill the vessel, and what is on them stays there', () => {
+  // The hollow of a plate has a radius of 115, a board reaches 113 up and down.
+  for (const [name, least] of [['Pizza Margherita', 90], ['Käsekuchen', 105], ['Pfannkuchen mit Beeren', 105]] as const) {
+    const drawn = arrange(mistake(name));
+    const [base] = drawn.spots[0]!;
+    assert.ok(base!.reach >= least && base!.reach <= 110, `${name}: ${base!.reach}`);
+    assert.deepEqual([base!.x, base!.y], [200, name === 'Pizza Margherita' ? 150 : 151]);
+    assertOnTop(drawn, name);
+    assert.deepEqual(drawn.spots.map(({ length }) => length), mistake(name).layers.map(({ count }) => count), name);
+  }
+});
+
+test('the only large part fills every vessel, whatever its place and size say', () => {
+  for (const block of BASES) {
+    for (const kind of VESSELS) {
+      const reaches = PLACES.flatMap((place) => SIZES.map((size) => arrange(scene(kind, [[block, 1, place, size]])).spots[0]![0]!)).map(({ x, y, reach }) => `${x} ${y} ${reach}`);
+      assert.equal(new Set(reaches).size, 1, `${block} in ${kind}`);
+    }
+  }
+  // Two of them lie side by side, and next to a cutlet a pancake is not the dish.
+  assert.equal(arrange(scene('plate', [['pancakes', 2, 'all']])).top, undefined);
+  assert.equal(arrange(scene('plate', [['pancakes', 1, 'left'], ['cutlets', 1, 'right']])).top, undefined);
+  // Neither is the bread beside a soup.
+  const bread = arrange(scene('bowl', [['flatbreads', 1, 'right', 'small'], ['chopped-herbs', 20, 'all']], 'orange'));
+  assert.ok(bread.top === undefined && bread.spots[0]![0]!.reach < 50);
+});
+
+test('nothing on top reaches past the edge, whatever it is and wherever it goes', () => {
+  for (const block of BASES) for (const kind of ['plate', 'board', 'small-bowl'] as const) for (const piece of PIECE_NAMES) for (const place of ['all', 'edge', 'top-right', 'bottom'] as const) {
+    assertOnTop(arrange(scene(kind, [[block, 1, 'middle'], [piece, 8, place, 'large']])), `${piece} at ${place} on ${block} in ${kind}`);
+  }
+});
+
+test('the place is meant on the part below', () => {
+  const at = (place: (typeof PLACES)[number]) => arrange(scene('board', [['pizzas', 1, 'left'], ['olives', 1, place]])).spots[1]![0]!;
+  assert.ok(at('left').x < 180 && at('right').x > 220 && at('top').y < 130 && at('bottom').y > 170);
+  // What comes before still belongs to the vessel.
+  const before = arrange(scene('plate', [['salad-leaves', 12, 'edge'], ['omelettes', 1, 'middle']])).spots[0]!;
+  assert.ok(before.every(({ x, y }) => Math.hypot(x - 200, y - 151) > 80));
+});
+
+test('the mistakes of the trial: eggs overlap a little at most, and all of them are there', () => {
+  // The white of an egg reaches about 36 of the 38 of its radius.
+  const overlap = (spots: { x: number; y: number; scale: number }[]) => 1 - nearest(spots) / (2 * 36 * spots[0]!.scale);
+  for (const drawn of [mistake('Shakshuka'), scene('pan', [['pepper-strips', 12, 'all'], ['fried-eggs', 4, 'inner', 'large']], 'tomato'), scene('pan', [['pepper-strips', 12, 'all'], ['fried-eggs', 10, 'middle', 'large']], 'tomato')]) {
+    const eggs = arrange(drawn).spots[1]!;
+    assert.equal(eggs.length, drawn.layers[1]!.count);
+    assert.ok(overlap(eggs) < 0.12, String(overlap(eggs)));
+  }
+  // With enough room nothing shrinks, and heaps of small things stay heaps.
+  assert.equal(arrange(scene('pan', [['fried-eggs', 2, 'all']])).spots[0]![0]!.scale, 1);
+  assert.equal(arrange(scene('plate', [['peas', 60, 'middle']])).spots[0]![0]!.scale, 1);
+  // Even as many as an answer can ask for.
+  assert.equal(arrange(scene('plate', [['fried-eggs', 150, 'middle']])).spots[0]!.length, 150);
+});
+
+test('the mistakes of the trial: most of a stew can be seen', () => {
+  const hidden = (stew: Scene) => {
+    const large = arrange(stew).spots.flat().filter(({ block }) => ['carrot-slices', 'cubes', 'sausage-slices'].includes(block));
+    let [all, under] = [0, 0];
+    for (let x = 90; x < 310; x += 2) for (let y = 40; y < 262; y += 2) {
+      if (Math.hypot(x - 200, y - 151) > 111) continue;
+      all += 1;
+      // The full reach is only at the tips.
+      if (large.some((spot) => Math.hypot(x - spot.x, y - spot.y) < spot.reach / 1.2)) under += 1;
+    }
+    return under / all;
+  };
+  const stew = mistake('Linseneintopf');
+  assert.ok(hidden(stew) < 0.36, String(hidden(stew)));
+  const heap = { ...stew, layers: stew.layers.map((layer) => (layer.block === 'sausage-slices' ? { ...layer, place: 'middle' as const, size: 'large' as const } : layer)) };
+  assert.ok(hidden(heap) < 0.36, String(hidden(heap)));
+  assert.deepEqual(arrange(stew).spots.slice(1, 4).map(({ length }) => length), [12, 12, 12]);
+  // A salad is allowed to be full.
+  assert.equal(arrange(scene('bowl', [['cucumber-slices', 20, 'all'], ['cubes', 20, 'all']], 'lime')).spots[1]![0]!.scale, 1);
+});
+
+test('dishes that were good look exactly as in 2.1.0, also from answers of that time', () => {
+  const drawings: Record<string, string> = {
+    'Lasagne': 'c54bd8272de30f75',
+    'Linseneintopf': '14001559ac821130',
+    'Schnitzel mit Bratkartoffeln': '6c1ac09663facb92',
+    'Käsekuchen': '97d7c4eae83ca790',
+    'Griechischer Salat': 'a8106678d2304dd4',
+    'Shakshuka': '05a3fc4589930c91',
+    'Spaghetti Bolognese': '9874d4d648f8917b',
+    'Rinderroulade mit Rotkohl und Klößen': '9bdc3396a1a27538',
+  };
+  for (const [name, hash] of Object.entries(drawings)) assert.equal(createHash('sha256').update(drawScene(readScene(ANSWERS[name], name)!)).digest('hex').slice(0, 16), hash, name);
+});
+
+test('one of three grounds is chosen, always the same for a recipe, and both cloth and wood appear', () => {
+  const { ground: _, ...rest } = ANSWERS.Käsekuchen!;
+  const ask = (tones: [string, string][], key: string) => {
+    const [first, second, third] = tones.map(([pattern, tone]) => ({ pattern, tone }));
+    return readScene({ ...rest, grounds: { first, second, third } }, key)!.ground;
+  };
+  const three: [string, string][] = [['cloth', 'blue'], ['cloth', 'green'], ['wood', 'brown']];
+  const seen = new Map<string, number>();
+  for (let index = 0; index < 400; index += 1) {
+    const key = `recipe ${index}`;
+    const { pattern, tone } = ask(three, key);
+    assert.deepEqual(ask(three, key), { pattern, tone });
+    seen.set(`${pattern} ${tone}`, (seen.get(`${pattern} ${tone}`) ?? 0) + 1);
+  }
+  assert.deepEqual([...seen.keys()].sort(), ['cloth blue', 'cloth green', 'wood brown']);
+  assert.ok(seen.get('wood brown')! > 150 && seen.get('wood brown')! < 250);
+  // In the trial by name.
+  assert.equal(new Set(Object.keys(ANSWERS).map((name) => ask(three, name).pattern)).size, 2);
+  // Only cloth was named, as in the first trial. There is wood in these tones, too.
+  const onlyCloth = Array.from({ length: 40 }, () => ask([['cloth', 'blue'], ['cloth', 'green'], ['cloth', 'blue']], randomUUID()));
+  assert.deepEqual([...new Set(onlyCloth.map(({ pattern }) => pattern))].sort(), ['cloth', 'wood']);
+  assert.ok(onlyCloth.every(({ tone }) => ['blue', 'green'].includes(tone)));
+
+  const grounds = { first: { pattern: 'wood', tone: 'red' }, second: { pattern: 'wood', tone: 'red' }, third: { pattern: 'wood', tone: 'pink' } };
+  for (const wrong of [{ grounds }, { grounds: { first: grounds.first } }, { grounds: [grounds.first] }, { grounds: { ...grounds, third: grounds.first }, ground: grounds.first }, {}]) {
+    assert.throws(() => readScene({ ...rest, ...wrong }), SceneError, JSON.stringify(wrong));
+  }
 });

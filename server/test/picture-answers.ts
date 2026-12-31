@@ -77,3 +77,36 @@ export const ANSWERS: Record<string, ReturnType<typeof answer>> = {
     layer('leaves', { count: 2, place: 'top', size: 'small' }),
   ]),
 };
+
+const cloth = (tone: Scene['ground']['tone']) => ({ pattern: 'cloth', tone }) as const;
+
+/**
+ * What went wrong in the trial with the real Claude (2.1.0). Vessel, blocks, numbers and
+ * places as far as they were noted down, the rest is filled in by hand.
+ */
+export const MISTAKES: Record<string, ReturnType<typeof answer>> = {
+  'Pizza Margherita': answer(cloth('green'), { kind: 'board' }, [
+    layer('pizzas', { place: 'middle' }),
+    layer('melted-cheese', { count: 8, place: 'inner' }),
+    layer('leaves', { count: 8, place: 'inner' }),
+  ]),
+  Käsekuchen: answer(cloth('blue'), {}, [layer('cakes', { place: 'middle' })]),
+  'Pfannkuchen mit Beeren': answer(cloth('green'), {}, [
+    layer('pancakes', { place: 'middle' }),
+    layer('butter-pats', { place: 'middle' }),
+    layer('berries', { count: 12, place: 'inner' }),
+    layer('raspberries', { count: 10, place: 'inner' }),
+  ]),
+  Shakshuka: answer(cloth('blue'), { kind: 'pan', tone: 'dark', filling: 'tomato' }, [
+    layer('pepper-strips', { count: 12 }),
+    layer('fried-eggs', { count: 4, place: 'inner' }),
+    layer('chopped-herbs', { count: 30 }),
+  ]),
+  Linseneintopf: answer(cloth('green'), { kind: 'bowl', filling: 'brown' }, [
+    layer('lentils', { count: 150 }),
+    layer('carrot-slices', { count: 12, place: 'inner' }),
+    layer('cubes', { count: 12, tone: 'butter' }),
+    layer('sausage-slices', { count: 12, place: 'inner' }),
+    layer('chopped-herbs', { count: 30 }),
+  ], 'spoon'),
+};
