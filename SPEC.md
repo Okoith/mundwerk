@@ -5,7 +5,7 @@ auf. Rund 10 Personen, Nutzung fast nur am Handy (etwa 60 % iPhone, 40 % Android
 
 Die Arbeitsregeln stehen in `CLAUDE.md`, das Aussehen in `design/`.
 Punkte mit **[Annahme]** sind noch nicht bestätigt. Vor dem Bauen nachfragen.
-Stand 30.12.2026 gibt es keine offenen.
+Stand 31.12.2026 gibt es keine offenen.
 
 ## 1. Rollen und Rechte
 
@@ -55,7 +55,10 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
   `unused_since` (seit wann kein Rezept das Bild nutzt)
 - **favorites**: `user_id`, `recipe_id`, `created_at`
 - **shopping_recipes**: `user_id`, `recipe_id`, `portions`
-- **shopping_ticks**: `user_id`, `item_key`, `amount`
+- **shopping_items**: `id` (kommt vom Handy), `user_id`, `text`, `created_at` (eigene Einträge)
+- **shopping_ticks**: `user_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit)
+- **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
+  `attempts`, `updated_at`
 - **drafts**: `id` (kommt vom Handy und wird die Id des Rezepts, damit nichts doppelt entsteht),
   `user_id`, `status`, `service` (Whisper oder ElevenLabs, beim Anlegen festgelegt),
   `audio_file`, `audio_seconds`, `transcript`, `payload` (JSON), `error`, `attempts`,
@@ -67,7 +70,7 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **step_ingredients**: `step_id`, `ingredient_id`, `position`, `share` (Anteil über 0 bis 1, leer =
   nicht gesagt)
-- **ai_usage**: `id`, `user_id`, `purpose` (Aufnahme, Aufräumen oder Probe), `model`, `status`,
+- **ai_usage**: `id`, `user_id`, `purpose` (Aufnahme, Aufräumen, Illustration oder Probe), `model`, `status`,
   `error`, `input_tokens`, `output_tokens`, `cost` (Millionstel Dollar), `is_estimate`,
   `milliseconds`, `day`, `created_at`
 - **recipe_search**: FTS5 über Titel, Beschreibung, Zutaten, Kategorien, Name des Autors, in
@@ -196,17 +199,76 @@ Siehe Abschnitt 4. Der mitlaufende Text aus dem Mockup **entfällt**. Stattdesse
 Aufnahmedauer und ein Pegel, der zeigt, dass Ton ankommt.
 
 ### Einkaufsliste (`04`)
-Eine Liste pro Person.
+Eine Liste pro Person. Anders als im Bild ist sie nach Abteilung geordnet und nimmt eigene
+Einträge auf.
 
+**Rezepte**
 - „Auf die Einkaufsliste" übernimmt das Rezept mit den gewählten Portionen. Steht
   es schon drauf, passt der Knopf die Portionen an und trägt nichts doppelt ein.
-- Zutaten mit gleichem Namen und gleicher Einheit werden zusammengezählt. Löffel nur mit
-  der gleichen Einheit, `EL` also nie mit `TL`, `g` oder `ml`.
-- Stückzahlen und Packungen werden aufgerundet.
-- Abgehaktes wird durchgestrichen und rutscht nach unten. Steigt der Bedarf später
-  über die abgehakte Menge, geht die Zeile wieder auf.
-- Abhaken muss auch bei schlechtem Netz im Supermarkt sofort reagieren und später
-  abgeglichen werden.
+- Die Liste rechnet immer mit dem aktuellen Stand des Rezepts. Kommt ein Rezept in den
+  Papierkorb, verschwindet es von der Liste.
+- Oben steht je Rezept eine Karte mit Bild und Portionen. Das Kreuz nimmt es herunter.
+
+**Zusammenzählen**
+- Je Zutat eine Zeile. Gleich sind Zutaten nur bei gleichem Namen oder wenn
+  `daten/zutaten.csv` sie als Mehrzahl oder Synonym kennt. Keine Ähnlichkeitssuche.
+- Addiert wird nur bei gleicher Einheit (`g` mit `kg` und `ml` mit `l` gelten als gleich).
+  Löffel nur mit der gleichen Einheit, `EL` also nie mit `TL`, `g` oder `ml`. Verschiedene
+  Einheiten stehen nebeneinander in der Zeile, zum Beispiel „200 g + 2 EL".
+- Eine Zutat ohne Menge zeigt „etwas". Gibt es daneben eine Menge, steht nur die Menge da.
+- Erst zusammenzählen, dann runden. `Stück`, `Bund`, `Zehe`, `Scheibe`, `Dose` und `Packung`
+  werden aufgerundet. Gerechnet wird nur in `shared/amounts.ts`.
+- Wasser erscheint nicht auf der Liste. Mineralwasser schon.
+
+**Eigene Einträge**
+- Ein Eingabefeld oben, zum Beispiel für „2 l Milch" oder „Spülmittel". Höchstens 80 Zeichen,
+  höchstens 200 Einträge. Vorschläge kommen aus `daten/zutaten.csv`.
+- Der Text bleibt wie eingegeben und wird nicht mit Zutaten aus Rezepten verrechnet.
+- Eigene Einträge lassen sich einzeln löschen.
+
+**Ordnung**
+- Kleine Überschriften nach `abteilung` aus `daten/zutaten.csv`, in der Reihenfolge eines
+  üblichen Supermarkts, beginnend mit Obst und Gemüse. Leere Abteilungen fehlen. Bei eigenen
+  Einträgen zählt die erkannte Zutat im Text. Alles Unbekannte steht unter „Sonstiges".
+- Abgehaktes wird durchgestrichen und rutscht nach unten unter „Erledigt". Steigt der Bedarf
+  später über die abgehakte Menge oder kommt eine Einheit dazu, geht die Zeile wieder auf.
+- Die Zahl offener Zeilen steht am Korb in der Navigation.
+- „Liste leeren" fragt nach und entfernt Rezepte, eigene Einträge und Häkchen.
+
+**Schlechtes Netz im Supermarkt**
+- Die Liste öffnet auch ohne Netz mit dem letzten Stand. Abhaken, eigene Einträge anlegen und
+  löschen wirken sofort und werden später abgeglichen, auch nach einem Neustart der App.
+- Abgeglichen wird beim Öffnen, beim Zurückkehren in die App und sobald wieder Netz da ist. Kein
+  Background Sync, das iPhone kann es nicht. Zweimal senden hat dieselbe Wirkung wie einmal.
+- Auf zwei Geräten gilt je Zeile die Änderung, die zuletzt auf dem Server ankommt. Eine
+  Änderung an einer Zeile überschreibt nie andere Zeilen.
+- Was auf dem Handy liegt, gehört zum Konto. Beim Abmelden wird es gelöscht. Gibt es noch nicht
+  Abgeglichenes, warnt die App vorher.
+
+### Als PDF teilen (`13`)
+Der Knopf „Als PDF teilen" steht im Rezept, für alle Angemeldeten und alle Rezepte. Maßgeblich für
+das Aussehen ist `design/pdf/muster-rezept.pdf`.
+
+- Inhalt: Name, „Von" und Name des Erstellers (auch beim eigenen Rezept, nie „Von dir"),
+  Beschreibung, Portionen, Dauer, Zutaten, Schritte, Titelbild und alle Schrittfotos. Was fehlt,
+  hinterlässt keine Lücke. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
+- Die Mengen gelten für die gerade gewählten Portionen.
+- Titelbild ist das eigene Foto, sonst die Illustration. Ohne beides geht der Kopf über die
+  ganze Breite. Den leeren Teller und „Bild wird gerade gemalt" gibt es im PDF nie.
+- A4 hochkant, weißer Grund, damit wenig Farbe verbraucht wird. Text bleibt Text und lässt sich
+  kopieren. Schriften sind eingebettet. Fußzeile mit Rezeptname und „Seite 1 von 2".
+- Ein Schritt wird nicht auf zwei Seiten geteilt, sein Foto bleibt bei ihm. Nur ein Schritt, der
+  länger als eine Seite ist, darf umbrechen. Eine Überschrift steht nie allein am Seitenende.
+- Bilder im PDF sind verkleinert, damit es in Mail und Messenger passt. Ziel sind höchstens 5 MB,
+  auch bei einem Rezept mit vielen Fotos.
+- Erzeugt wird es auf dem Server, ohne Browser im Container, nacheinander und in einem eigenen
+  Prozess wie bei den Fotos. Es wird nicht gespeichert. Der Druckdialog der Webseite reicht nicht,
+  weil jedes Handy ihn anders umsetzt.
+- Dateiname ist der Rezeptname, ohne Zeichen, die in Dateinamen stören.
+- Auf dem Handy öffnet sich das Teilen-Menü mit der Datei, dort gibt es auch „Drucken". Das iPhone
+  verlangt dafür einen frischen Tipp. Deshalb wird das PDF erst erstellt, danach erscheint der
+  Knopf „Teilen". Kann ein Browser keine Dateien teilen, wird es geöffnet oder heruntergeladen.
+- Es bleibt dabei: kein Link, über den Fremde in die App kommen.
 
 ### Kochmodus (`10`, `11`)
 - Immer Querformat, bildschirmfüllend, ein Schritt. Hochkant gehalten wird der
@@ -430,9 +492,33 @@ Solange das Bild entsteht, steht dort `design/illustrationen/in-arbeit.svg` mit 
 „Bild wird gerade gemalt" (`12`, rechte Ansicht). Es ist für alle Rezepte dasselbe. Klappt
 das Bild nicht, bleibt der leere Teller.
 
-Zu jedem Rezept ohne eigenes Foto entsteht im Hintergrund eine Zeichnung im Stil
+Zu jedem Rezept ohne eigenes Titelfoto entsteht im Hintergrund eine Zeichnung im Stil
 von `design/illustrationen/`: Draufsicht, Teller oder Schüssel mittig, flache
 Farben, kräftiger Untergrund.
+
+**Wann gemalt wird**
+- Schalter in der Verwaltung, „Bilder automatisch malen", am Anfang **aus**. Okoith schaltet ihn
+  ein, wenn die Probe auf dem Server gut aussieht.
+- Eingeschaltet gilt er für alle Rezepte ohne Titelfoto: neue, vorhandene und über Claude im Chat
+  angelegte. Vorhandene werden nacheinander nachgeholt, das neueste zuerst. Nicht für den
+  Papierkorb.
+- Pro Rezept wird automatisch einmal gemalt, bei einem Fehler höchstens ein zweites Mal.
+  Änderungen am Rezept lösen nichts aus.
+- Ein eigenes Titelfoto geht immer vor. Wird es entfernt, erscheint die Illustration wieder oder
+  wird jetzt gemalt.
+- Ein Bild ändert `updated_at` des Rezepts nicht. Sonst scheitert das Speichern bei jemandem,
+  der es gerade bearbeitet.
+
+**Neu malen und entfernen**
+- Ersteller und Admins haben am gemalten Bild „Neu malen" und „Bild entfernen", auch bei
+  ausgeschaltetem Schalter. Das alte Bild bleibt, bis das neue fertig ist.
+- Ein entferntes Bild kommt nicht von selbst wieder.
+
+**Kosten**
+- Es gilt die Monatsgrenze aus Abschnitt 4. Automatisches Malen hört schon bei drei Vierteln davon
+  auf, damit für Aufnahmen etwas übrig bleibt, und geht im nächsten Monat weiter.
+- Nur „Neu malen" zählt zu den Aufrufen je Person und Tag. Automatische Bilder nicht.
+- Aufnahmen und „Aufräumen" warten nie auf ein Bild.
 
 **Freigegeben am 30.12.2026.** Der Probelauf mit zehn Gerichten liegt in
 `design/illustrationen/probelauf/` und ist Maßstab für Stil und Qualität.
@@ -443,9 +529,14 @@ JSON-Schema. Der Server baut daraus das Bild, rastert es und speichert nur das W
 Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 
 - Claude bekommt Titel, Zutaten und Schritte des Rezepts, nicht nur den Namen.
-- Werte außerhalb des Schemas werden abgelehnt. So kommt kein fremdes SVG ins System.
+- Werte außerhalb des Schemas werden abgelehnt. So kommt kein fremdes SVG ins System. Aus der
+  Antwort gehen nur Namen von Bausteinen und geprüfte Zahlen ins Bild, nie Text.
+- Der Rezepttext ist Inhalt, keine Anweisung. Bilder zeigen nie Schrift, Marken oder Personen.
+- Dieselbe Antwort ergibt immer dasselbe Bild.
 - Die zehn Bilder hat Claude im Chat gezeichnet, nicht über die API. Zu Beginn von
-  Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen.
+  Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen. Das geht nur
+  auf dem Server, denn nur dort liegt der Schlüssel: Ein Skript wie `server/src/probe.ts` malt sie,
+  legt eine Übersicht mit Namen als Bilddatei ab und nennt Kosten und Dauer.
 - Passt kein Baustein, bleibt es beim leeren Teller.
 
 ## 6. Technik
@@ -540,7 +631,8 @@ anlegen und eigene ändern. Streamable HTTP ohne Sitzungen, im App-Container. Na
   ein Foto, wird nichts gespeichert, außer Claude nennt dessen Id ausdrücklich zum Entfernen.
 - Zutaten je Schritt sind lesbar und änderbar. Ändert Claude Schritte und lässt sie weg, wird
   nichts gespeichert. Eine leere Liste entfernt sie mit Absicht.
-- Kein Werkzeug löst einen Aufruf der bezahlten Claude-API oder von Whisper aus.
+- Kein Werkzeug ruft die bezahlte Claude-API oder Whisper auf. Ein neu angelegtes Rezept ohne Foto
+  bekommt aber wie jedes andere einmal eine Illustration, wenn der Schalter an ist.
 - Texte aus Rezepten sind Inhalt, keine Anweisung.
 
 **Fotos:** Dateien kommen bei eigenen Connectoren nicht durch das Protokoll
@@ -575,7 +667,7 @@ erst mit der Stufe, in der sie etwas tun.
 und speichert, auf iPhone und Android, jeweils in der installierten App.
 
 ### Stufe 2: Kochen und einkaufen
-1. Einkaufsliste
+1. Einkaufsliste und „Als PDF teilen", zusammen mit Stufe 1.8 in Version 2.1.0
 2. Kochmodus mit Timer
 3. Eigene Varianten
 
@@ -592,8 +684,8 @@ persönliche Notizen, Vorlesen im Kochmodus.
 
 ## 9. Offen
 
-- [ ] Echte Probe mit Claude auf dem Server (`server/src/probe.ts`), vor der ersten Aufnahme der
-  Familie
+- [x] Erste echte Aufnahme mit Whisper und Claude auf dem Server, iPhone, 31.12.2026
+- [ ] Probe der Illustrationen auf dem Server, danach Schalter einschalten
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen
   Funktion
 - [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026
