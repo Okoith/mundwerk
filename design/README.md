@@ -50,6 +50,7 @@ Beide unter der SIL Open Font License, selbst ausliefern statt von Google laden.
 ## Abweichungen vom Mockup
 
 - Beim Einsprechen läuft **kein Text live mit**, siehe `SPEC.md`, Abschnitt 4.
+- `12-fortschritt-und-platzhalter.png` ist später dazugekommen und nicht im Mockup.
 - „Im Entwurf läuft eine Beispielaufnahme" und „Entwurf mit Beispielrezepten"
   entfallen.
 - Rezepte, Namen und Mengen im Mockup sind erfundene Beispiele.
