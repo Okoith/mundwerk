@@ -1,5 +1,6 @@
 import { type Duration, findDurations } from './durations.ts';
 import type { KnownIngredient } from './ingredient-list.ts';
+import type { StepIngredient } from './recipe.ts';
 
 /** What belongs to one step, besides its text. */
 export interface StepDetails {
@@ -8,6 +9,8 @@ export interface StepDetails {
     index: number;
     /** False if it is also needed elsewhere, then nobody knows how much of it belongs here. */
     showAmount: boolean;
+    /** Part of the amount that belongs here. */
+    share: number;
   }[];
   durations: Duration[];
 }
@@ -17,8 +20,7 @@ export interface StepDetails {
  * not in "Schnittlauch". When in doubt nothing is found, a missing hint does less harm
  * than a wrong one.
  *
- * Later Claude will say more exactly which step needs how much. That result can take the
- * place of what "readSteps" returns, whoever displays it only knows StepDetails.
+ * What Claude or a person said about a step comes first, see "describeSteps".
  */
 
 interface Token {
@@ -258,8 +260,28 @@ export function readSteps(ingredients: { name: string }[], steps: { text: string
       if (seen.has(index)) continue;
       seen.add(index);
       const elsewhere = perStep.some((other, position) => position !== step && [...other.values()].includes(index));
-      list.push({ index, showAmount: !elsewhere && !unclear.has(index) && lines.get(identity)!.size === 1 });
+      list.push({ index, showAmount: !elsewhere && !unclear.has(index) && lines.get(identity)!.size === 1, share: 1 });
     }
     return { ingredients: list, durations: durations[step]! };
+  });
+}
+
+/** What belongs to which step: as it was said, otherwise as the text lets one assume. */
+export function describeSteps(
+  ingredients: { name: string }[],
+  steps: { text: string; ingredients: StepIngredient[] }[],
+  vocabulary?: Vocabulary,
+): StepDetails[] {
+  const said = new Set(steps.flatMap((step) => step.ingredients.map(({ index }) => index)));
+  return readSteps(ingredients, steps, vocabulary).map((read, position) => {
+    const own = steps[position]!.ingredients;
+    return {
+      durations: read.durations,
+      ingredients:
+        own.length > 0
+          ? own.map(({ index, share }) => ({ index, showAmount: share !== null, share: share ?? 1 }))
+          : // A part of it belongs elsewhere, so nobody knows how much is left for this step.
+            read.ingredients.map((entry) => ({ ...entry, showAmount: entry.showAmount && !said.has(entry.index) })),
+    };
   });
 }

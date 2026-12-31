@@ -12,3 +12,16 @@ export class HttpError extends Error {
     this.retryAfter = details.retryAfter;
   }
 }
+
+/** Why a stage did not work. The texts for people are in stage-messages.ts. */
+export class StageError extends Error {
+  readonly code: string;
+  /** The service may only be starting. Worth waiting for a moment. */
+  readonly isTemporary: boolean;
+
+  constructor(code: string, { isTemporary = false, cause }: { isTemporary?: boolean; cause?: unknown } = {}) {
+    super(code, { cause });
+    this.code = code;
+    this.isTemporary = isTemporary;
+  }
+}

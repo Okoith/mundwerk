@@ -7,9 +7,13 @@ interface Values {
   speechService: SpeechService;
   /** Whether Whisper gets daten/whisper-kurzliste.txt. */
   useWordList: boolean;
+  /** Dollars for Claude in a month, for everyone together. */
+  monthLimit: number;
+  /** Calls of Claude per person and day. */
+  dayLimit: number;
 }
 
-const DEFAULTS: Values = { speechService: 'whisper', useWordList: true };
+const DEFAULTS: Values = { speechService: 'whisper', useWordList: true, monthLimit: 8, dayLimit: 20 };
 
 /** What admins can change while the app is running. */
 export class Settings {

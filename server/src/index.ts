@@ -1,6 +1,6 @@
 import { createApp } from './app.ts';
 import { startCleanup } from './cleanup.ts';
-import { config, readWordList } from './config.ts';
+import { config, readIngredientNames, readWordList } from './config.ts';
 import { openDatabase } from './db.ts';
 import { createServices } from './services.ts';
 import { ElevenLabs, Whisper } from './speech.ts';
@@ -13,8 +13,10 @@ const services = createServices({
   dataDir: config.dataDir,
   transcribers: { whisper: new Whisper(config.whisperUrl), elevenlabs: new ElevenLabs(config.elevenLabsKey) },
   wordList: readWordList(),
+  claude: config.claude,
+  ingredientNames: readIngredientNames(),
 });
-const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts });
+const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts, tidyJobs: services.tidyJobs });
 
 const server = createApp({
   db,
@@ -26,12 +28,12 @@ const server = createApp({
   if (error) throw error;
   console.log(`Mundwerk listens on ${config.host}:${config.port}`);
   // Not before. An unfinished recording must not keep the app from starting.
-  services.queue.start();
+  services.start();
 });
 
 function shutdown() {
   stopCleanup();
-  const isQuiet = services.queue.stop();
+  const isQuiet = services.stop();
   // Closing the database last folds the WAL back into the main file.
   server.close(async () => {
     await isQuiet;

@@ -23,8 +23,8 @@ const soup = (changes = {}) => ({
   ],
   coverImageId: null,
   steps: [
-    { text: 'Alles kochen.', imageId: null },
-    { text: 'Umrühren.', imageId: null },
+    { text: 'Alles kochen.', imageId: null, ingredients: [] },
+    { text: 'Umrühren.', imageId: null, ingredients: [] },
   ],
   ...changes,
 });
@@ -291,7 +291,7 @@ test('the largest allowed recipe fits, empty lines disappear', async (t) => {
     steps: [{ text: ' ' }, { text: ' Erst so.\r\nDann so. ' }],
   });
   assert.deepEqual(small.ingredients, [{ amount: null, unit: 'g', name: 'Salz fein' }]);
-  assert.deepEqual(small.steps, [{ text: 'Erst so.\nDann so.', imageId: null }]);
+  assert.deepEqual(small.steps, [{ text: 'Erst so.\nDann so.', imageId: null, ingredients: [] }]);
 });
 
 test('a database with accounts from step 1.2 keeps them', (t) => {
@@ -306,7 +306,7 @@ test('a database with accounts from step 1.2 keeps them', (t) => {
   old.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
-  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql']);
+  assert.deepEqual(applied, ['002-recipes.sql', '003-spoon-units.sql', '004-el-and-tl.sql', '005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql']);
   assert.deepEqual(db.prepare('SELECT * FROM users').all(), accounts);
   assert.equal(db.prepare('SELECT count(*) FROM recipes').pluck().get(), 0);
   db.close();
@@ -350,7 +350,7 @@ test('the field for whom a recipe is from becomes its description', (t) => {
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql', '009-drafts.sql']);
+  assert.deepEqual(applied, ['007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql']);
   const description = db.prepare('SELECT description FROM recipes WHERE id = ?').pluck();
   cases.forEach(([origin, expected], index) => assert.equal(description.get(String(index)), expected, origin));
   assert.equal(description.get('trash'), 'Von Oma');
@@ -360,4 +360,41 @@ test('the field for whom a recipe is from becomes its description', (t) => {
   assert.equal(db.prepare('SELECT count(*) FROM favorites').pluck().get(), 1);
   new SearchIndex(db).rebuild();
   assert.deepEqual(new SearchIndex(db).find('übermut'), ['3']);
+});
+
+test('a step keeps what it needs, and empty lines do not mix it up', async (t) => {
+  const { cook, put, create, count } = await kitchen(t);
+  const steps = [
+    { text: 'Kochen.', imageId: null, ingredients: [{ index: 2, share: null }, { index: 1, share: 0.3333 }] },
+    { text: ' ', imageId: null, ingredients: [{ index: 1, share: 0.1 }] },
+    { text: 'Essen.', imageId: null, ingredients: [{ index: 1, share: 0.6667 }, { index: 0, share: 1 }] },
+  ];
+  const ingredients = [{ amount: null, unit: 'g', name: ' ' }, { amount: 1, unit: 'kg', name: 'Mondkartoffeln' }, { amount: null, unit: 'g', name: 'Salz' }];
+  const recipe = await create(cook, { ingredients, steps });
+  const expected = [[{ index: 1, share: null }, { index: 0, share: 0.3333 }], [{ index: 0, share: 0.6667 }]];
+  const { body } = await cook.send('GET', `/recipes/${recipe.id}`);
+  assert.deepEqual(body.steps.map((step: { ingredients: object[] }) => step.ingredients), expected);
+
+  // Only this has changed, and it counts as a change.
+  const changed = { ...body, steps: [body.steps[0], { ...body.steps[1], ingredients: [] }] };
+  assert.notEqual((await put(cook, recipe.id, changed, body.updatedAt)).body.updatedAt, body.updatedAt);
+  assert.equal(count('step_ingredients'), 2);
+
+  const wrong = [[{ index: 5, share: 1 }], [{ index: 0.5, share: 1 }], [{ index: 0, share: 2 }], [{ index: 0, share: 0 }], [{ index: 0, share: 1 }, { index: 0, share: null }], 'alle', [null]];
+  for (const list of wrong) assert.equal((await put(cook, randomUUID(), soup({ steps: [{ text: 'Kochen.', imageId: null, ingredients: list }] }))).status, 400, JSON.stringify(list));
+  const tooMuch = [1, 2].map(() => ({ text: 'Kochen.', imageId: null, ingredients: [{ index: 0, share: 0.6 }] }));
+  assert.match((await put(cook, randomUUID(), soup({ steps: tooMuch }))).body.error, /mehr als ihrer ganzen Menge/);
+});
+
+test('an app that does not know ingredients per step cannot remove them unnoticed', async (t) => {
+  const { cook, put, create } = await kitchen(t);
+  const old = { steps: [{ text: 'Alles kochen.', imageId: null }] };
+  // Nothing to lose here.
+  const plain = await create();
+  assert.equal((await put(cook, plain.id, soup(old), plain.updatedAt)).status, 200);
+
+  const recipe = await create(cook, { steps: [{ text: 'Kochen.', imageId: null, ingredients: [{ index: 0, share: 1 }] }] });
+  const reply = await put(cook, recipe.id, soup(old), recipe.updatedAt);
+  assert.deepEqual([reply.status, /Zutaten bei den Schritten.*neue Version/.test(reply.body.error)], [400, true]);
+  assert.equal((await put(cook, recipe.id, soup(), recipe.updatedAt)).status, 200);
 });

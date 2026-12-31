@@ -49,12 +49,13 @@ function roundBase(value: number): number {
 
 /**
  * Converts to other portions. The own portions of a recipe keep exactly what was
- * entered, everything else is rounded so that it can be weighed.
+ * entered, everything else is rounded so that it can be weighed. `share` is for a step
+ * that only needs a part of it.
  */
-export function scale(entered: Amount, basePortions: number, portions: number): Amount {
-  if (entered.amount === null || portions === basePortions) return entered;
+export function scale(entered: Amount, basePortions: number, portions: number, share = 1): Amount {
+  if (entered.amount === null || (portions === basePortions && share === 1)) return entered;
   const base = toBase(entered);
-  const value = (base.amount! * portions) / basePortions;
+  const value = (base.amount! * share * portions) / basePortions;
   if (SPOONS.includes(base.unit)) return { amount: Math.max(Math.round(value * 4) / 4, 0.25), unit: base.unit };
   const large = LARGE[base.unit];
   // Pieces can be halved, so they keep two digits. Nothing ever becomes zero.

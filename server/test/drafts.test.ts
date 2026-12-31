@@ -5,11 +5,12 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { MAX_RECORDING_SIZE, textToRecipe } from '../../shared/draft.ts';
+import { MAX_RECORDING_SIZE, rawResult } from '../../shared/draft.ts';
 import { LIMITS } from '../../shared/recipe.ts';
 import { startCleanup } from '../src/cleanup.ts';
 import { recordingsPath, uploadsPath } from '../src/paths.ts';
-import { ElevenLabs, StageError, Whisper } from '../src/speech.ts';
+import { StageError } from '../src/errors.ts';
+import { ElevenLabs, Whisper } from '../src/speech.ts';
 import { DAY, ORIGIN, type Phone, fakeTranscribers, startApi, testServices } from './api-helpers.ts';
 
 /** Only the first bytes count here, whether it can be played is up to Whisper. */
@@ -67,7 +68,7 @@ test('a recording becomes text and waits on the start page of its owner', async 
   assert.equal(status, 201);
   const ready = await until(cook, id, 'ready');
   assert.equal(ready.transcript, SAID);
-  assert.deepEqual(ready.result.recipe, textToRecipe(SAID));
+  assert.deepEqual(ready.result, rawResult(SAID));
   assert.equal(hotwords, 'Olivenöl, Hummus');
   const [open] = (await cook.send('GET', '/drafts')).body;
   assert.deepEqual([open.id, open.status, open.seconds, open.error], [id, 'ready', 102, null]);
@@ -467,10 +468,10 @@ test('ElevenLabs: sends the recording once and never says the key', async (t) =>
 });
 
 test('text without a recipe becomes steps that fit', () => {
-  assert.deepEqual(textToRecipe(' Eins. Zwei. ').steps, [{ text: 'Eins. Zwei.', imageId: null }]);
+  assert.deepEqual(rawResult(' Eins. Zwei. ').recipe.steps, [{ text: 'Eins. Zwei.', imageId: null, ingredients: [] }]);
   const sentence = 'Das Gemüse in kleine Würfel schneiden. ';
-  const { steps } = textToRecipe(sentence.repeat(120));
+  const { steps } = rawResult(sentence.repeat(120)).recipe;
   assert.equal(steps.map(({ text }) => text).join(' '), sentence.repeat(120).trim());
   assert.ok(steps.length > 1 && steps.every(({ text }) => text.length <= LIMITS.stepText && text.endsWith('.')));
-  assert.equal(textToRecipe('x'.repeat(5000)).steps.length, 3);
+  assert.equal(rawResult('x'.repeat(5000)).recipe.steps.length, 3);
 });

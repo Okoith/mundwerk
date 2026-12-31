@@ -551,3 +551,42 @@ test('without a way to upload, a link leads to the photo in the editor', async (
   assert.equal((await tools.call('prepare_photo_upload')).photoEditorLink, undefined);
   await tools.refuse('prepare_photo_upload', { recipeId: id, step: 3 }, /hat 2/);
 });
+
+test('ingredients per step can be read and changed, and never disappear unnoticed', async (t) => {
+  const { claude } = await workshop(t);
+  const tools = await claude();
+  const need = [{ index: 0, share: 0.5 }, { index: 1, share: null }];
+  const ingredients = [{ amount: 1, unit: 'kg', name: 'Mondkartoffeln' }, { amount: null, unit: 'g', name: 'Salz' }];
+  const steps = [{ text: 'Schneiden.', ingredients: need }, { text: 'Kochen.' }];
+  const { id, version } = await tools.call('create_recipe', soup({ ingredients, steps }));
+  const read = async () => (await tools.call('get_recipe', { id })).recipe;
+  const needs = async () => (await read()).steps.map((step: { ingredients: object[] }) => step.ingredients);
+  assert.deepEqual(await needs(), [need, []]);
+
+  await tools.refuse('update_recipe', { id, baseVersion: version, steps: [{ text: 'Schneiden.' }, { text: 'Lange kochen.' }] }, /steps\[0\] fehlen die Zutaten.*"share":0.5/);
+  // The list has another order now, the steps follow.
+  const other = [ingredients[1]!, { amount: 2, unit: 'EL', name: 'Öl' }, ingredients[0]!];
+  await tools.call('update_recipe', { id, baseVersion: version, ingredients: other });
+  assert.deepEqual(await needs(), [[{ index: 2, share: 0.5 }, { index: 0, share: null }], []]);
+  let { version: now } = await read();
+  await tools.refuse('update_recipe', { id, baseVersion: now, ingredients: [{ amount: 1, unit: 'kg', name: 'Erdkartoffeln' }] }, /Schritt 1 braucht „Mondkartoffeln“/);
+  await tools.call('update_recipe', { id, baseVersion: now, title: 'Neue Mondsuppe' });
+  assert.equal((await needs())[0].length, 2);
+
+  now = (await read()).version;
+  await tools.refuse('update_recipe', { id, baseVersion: now, steps: [{ text: 'Kochen.', ingredients: [{ index: 9, share: 1 }] }] }, /steps\[0\]/);
+  // An empty list says it on purpose.
+  await tools.call('update_recipe', { id, baseVersion: now, steps: [{ text: 'Kochen.', ingredients: [] }] });
+  assert.deepEqual(await needs(), [[]]);
+});
+
+test('no tool costs anything or starts the speech recognition', async (t) => {
+  const { claude, db } = await workshop(t);
+  const tools = await claude();
+  const { id, version } = await tools.call('create_recipe', soup());
+  await tools.call('update_recipe', { id, baseVersion: version, title: 'Sonnensuppe' });
+  for (const table of ['ai_usage', 'tidy_jobs', 'drafts']) assert.equal(db.prepare(`SELECT count(*) FROM ${table}`).pluck().get(), 0);
+  // It does not even get the services that could.
+  const source = fs.readFileSync(new URL('../src/mcp-tools.ts', import.meta.url), 'utf8');
+  for (const module of ['claude', 'recipe-writer', 'tidy', 'drafts', 'queue', 'speech', 'services']) assert.ok(!source.includes(`'./${module}.ts'`), module);
+});

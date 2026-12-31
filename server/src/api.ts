@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
 import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
+import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT } from '../../shared/usage.ts';
 import { HttpError } from './errors.ts';
 import {
   MAX_PASSWORD_LENGTH,
@@ -16,7 +17,9 @@ import { McpKeys } from './mcp-keys.ts';
 import { Recipes } from './recipes.ts';
 import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
+import { describeForAdmins } from './stage-messages.ts';
 import { LoginThrottle } from './throttle.ts';
+import type { TidyJobs } from './tidy.ts';
 import { type User, Users, cleanName } from './users.ts';
 
 export interface ApiOptions {
@@ -29,7 +32,7 @@ export interface ApiOptions {
 
 const currentUser = (res: Response) => res.locals.user as User;
 
-const describeSession = (user: User) => ({
+const describeAccount = (user: User) => ({
   id: user.id,
   name: user.name,
   isAdmin: user.is_admin === 1,
@@ -63,6 +66,8 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   const mcpKeys = new McpKeys(db, now);
   const throttle = new LoginThrottle(now);
   const api = Router();
+  /** `canTidy` keeps a button away that could not do anything. */
+  const describeSession = (user: User) => ({ ...describeAccount(user), canTidy: !services.writer.problem });
 
   api.use((req, _res, next) => {
     const reads = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
@@ -75,7 +80,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   // Before the session check, so that a route without "await" checks the rights and
   // acts on them in one go. Two admins can then never remove each other at once.
   // A recipe at all its limits has about 150,000 characters of up to three bytes.
-  api.use('/recipes', express.json({ limit: '600kb' }));
+  api.use(['/recipes', '/tidy'], express.json({ limit: '600kb' }));
   api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
     req.body ??= {};
     next();
@@ -165,6 +170,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
 
   api.use('/recipes', createRecipeApi(recipes, services.drafts));
   api.use('/drafts', createDraftApi(services.drafts));
+  api.use('/tidy', createTidyApi(services.tidyJobs));
 
   api.post('/images', async (req, res) => {
     const id = await images.add(req, currentUser(res));
@@ -231,10 +237,20 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts): Router {
     if (!isId(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
       throw new HttpError(400, 'Das Rezept kam unvollständig an. Versuch es noch einmal.');
     }
-    // An app from before 1.5.0 knows no photos, one from before 1.5.1 no description.
+    // An app from before 1.5.0 knows no photos, one from before 1.5.1 no description,
+    // one from before 1.7.0 no ingredients per step.
     const saved = recipes.richParts(id);
     const knows = (field: string) => Object.hasOwn(Object(recipe), field);
-    const lost = saved.hasImages && !knows('coverImageId') ? 'Fotos' : saved.hasDescription && !knows('description') ? 'eine Beschreibung' : '';
+    const steps = (Object(recipe) as { steps?: unknown }).steps;
+    const knowsStepIngredients = !Array.isArray(steps) || steps.every((step) => Object.hasOwn(Object(step), 'ingredients'));
+    const lost =
+      saved.hasImages && !knows('coverImageId')
+        ? 'Fotos'
+        : saved.hasDescription && !knows('description')
+          ? 'eine Beschreibung'
+          : saved.hasStepIngredients && !knowsStepIngredients
+            ? 'Zutaten bei den Schritten'
+            : '';
     if (lost) {
       throw new HttpError(400, `Dieses Rezept hat ${lost}. Lade dafür zuerst unter „Mein Konto“ die neue Version. Deine Eingaben bleiben da.`);
     }
@@ -296,7 +312,34 @@ function createDraftApi(drafts: Drafts): Router {
   return router;
 }
 
-function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers }: Services): Router {
+function createTidyApi(jobs: TidyJobs): Router {
+  const router = Router();
+
+  // The recipe as it is in the editor, saved or not. Sending it twice is paid once.
+  router.put('/:id', (req, res) => {
+    const { id } = req.params;
+    if (!isId(id)) throw new HttpError(400, 'Das kam unvollständig an. Versuch es noch einmal.');
+    try {
+      res.status(201).json(jobs.add(id, parseRecipe(req.body.recipe, { needsTitle: false }), currentUser(res)));
+    } catch (error) {
+      if (error instanceof InputError) throw new HttpError(400, error.message);
+      throw error;
+    }
+  });
+
+  router.get('/:id', (req, res) => {
+    res.json(jobs.get(req.params.id, currentUser(res)));
+  });
+
+  router.delete('/:id', (req, res) => {
+    jobs.remove(req.params.id, currentUser(res));
+    res.status(204).end();
+  });
+
+  return router;
+}
+
+function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { settings, transcribers, usage, writer }: Services): Router {
   const admin = Router();
 
   const requireAdmin = (user: User | undefined) => {
@@ -380,6 +423,33 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
     if (service !== undefined) settings.set('speechService', service, user);
     if (useWordList !== undefined) settings.set('useWordList', useWordList, user);
     res.json(await describeSpeech());
+  });
+
+  const describeUsage = (): AiUsage => ({
+    model: writer.claude.model,
+    problem: writer.problem ?? null,
+    lastFailure: describeForAdmins(usage.lastError()),
+    monthLimit: settings.get('monthLimit'),
+    dayLimit: settings.get('dayLimit'),
+    months: usage.months(),
+  });
+
+  admin.get('/ai-usage', (_req, res) => {
+    res.json(describeUsage());
+  });
+
+  admin.patch('/ai-usage', (req, res) => {
+    const { monthLimit, dayLimit } = req.body as Record<string, unknown>;
+    if (monthLimit !== undefined && !(typeof monthLimit === 'number' && monthLimit >= 0 && monthLimit <= MAX_MONTH_LIMIT)) {
+      throw new HttpError(400, `Die Obergrenze im Monat muss zwischen 0 und ${MAX_MONTH_LIMIT} $ liegen.`);
+    }
+    if (dayLimit !== undefined && !(Number.isInteger(dayLimit) && (dayLimit as number) >= 0 && (dayLimit as number) <= MAX_DAY_LIMIT)) {
+      throw new HttpError(400, `Die Aufrufe am Tag müssen eine ganze Zahl von 0 bis ${MAX_DAY_LIMIT} sein.`);
+    }
+    const user = currentUser(res);
+    if (monthLimit !== undefined) settings.set('monthLimit', Math.round((monthLimit as number) * 100) / 100, user);
+    if (dayLimit !== undefined) settings.set('dayLimit', dayLimit as number, user);
+    res.json(describeUsage());
   });
 
   admin.get('/trash', (_req, res) => {

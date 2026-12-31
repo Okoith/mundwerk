@@ -1,13 +1,24 @@
 import fs from 'node:fs';
-import { type DraftResult, textToRecipe } from '../../shared/draft.ts';
+import { rawResult } from '../../shared/draft.ts';
 import type { DraftRow, Drafts } from './drafts.ts';
+import type { RecipeWriter } from './recipe-writer.ts';
 import type { Settings } from './settings.ts';
-import { StageError, type Transcribers } from './speech.ts';
+import { StageError } from './errors.ts';
+import type { Transcribers } from './speech.ts';
 
 /** More interruptions than this are no coincidence. */
 const MAX_ATTEMPTS = 3;
 /** Whisper needs a moment after a start of the server. */
 const TRIES = 7;
+/** Docker kills the server ten seconds after asking it to stop. */
+const GRACE = 8000;
+
+/** What is already being paid for may come to its end, otherwise it would be paid again. */
+export async function finishGently(done: Promise<unknown>, stop: AbortController): Promise<void> {
+  const timer = setTimeout(() => stop.abort(), GRACE);
+  await done;
+  clearTimeout(timer);
+}
 
 interface QueueOptions {
   drafts: Drafts;
@@ -15,6 +26,7 @@ interface QueueOptions {
   transcribers: Transcribers;
   /** Hints for Whisper, separated by commas. */
   wordList: string;
+  writer: RecipeWriter;
   /** Between two tries while a service is not there. Shorter in tests. */
   pause?: number;
 }
@@ -25,7 +37,7 @@ interface QueueOptions {
  */
 export class Queue {
   readonly #options: QueueOptions;
-  #running: { id: string; stop: AbortController } | undefined;
+  #running: { id: string; stop: AbortController; isPaid: boolean } | undefined;
   #loop: Promise<void> | undefined;
   #isStopped = true;
 
@@ -45,7 +57,9 @@ export class Queue {
   /** The interrupted job stays as it is and goes on after the next start. */
   async stop(): Promise<void> {
     this.#isStopped = true;
-    this.#running?.stop.abort();
+    if (!this.#running || !this.#loop) return;
+    if (this.#running.isPaid) return finishGently(this.#loop, this.#running.stop);
+    this.#running.stop.abort();
     await this.#loop;
   }
 
@@ -61,7 +75,7 @@ export class Queue {
   async #work(): Promise<void> {
     for (let row; !this.#isStopped && (row = this.#options.drafts.next()); ) {
       const stop = new AbortController();
-      this.#running = { id: row.id, stop };
+      this.#running = { id: row.id, stop, isPaid: row.service === 'elevenlabs' };
       try {
         await this.#process(row, stop.signal);
       } catch (error) {
@@ -88,8 +102,12 @@ export class Queue {
       drafts.setTranscript(row.id, transcript);
     }
     if (drafts.begin(row.id, 'structuring') > MAX_ATTEMPTS) throw new StageError('interrupted');
-    const result = await this.#structure(transcript);
-    signal.throwIfAborted();
+    // Without a key the app stays useful: then the editor opens with what was heard.
+    if (this.#options.writer.problem) return drafts.finish(row.id, rawResult(transcript));
+    this.#running!.isPaid = true;
+    // Shutting down since. Nothing has been paid yet, so it can wait for the next start.
+    if (this.#isStopped) return;
+    const { result } = await this.#options.writer.fromTranscript(transcript, row.user_id, signal);
     drafts.finish(row.id, result);
   }
 
@@ -116,9 +134,5 @@ export class Queue {
         signal.throwIfAborted();
       }
     }
-  }
-
-  async #structure(transcript: string): Promise<DraftResult> {
-    return { recipe: textToRecipe(transcript) };
   }
 }

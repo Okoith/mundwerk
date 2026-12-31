@@ -46,7 +46,15 @@ export const fakeTranscribers = (): ServiceOptions['transcribers'] => ({
 });
 
 export const testServices = (options: Pick<ServiceOptions, 'db' | 'dataDir'> & Partial<ServiceOptions>) =>
-  createServices({ transcribers: fakeTranscribers(), wordList: 'Olivenöl, Hummus', pause: 5, ...options });
+  createServices({
+    transcribers: fakeTranscribers(),
+    wordList: 'Olivenöl, Hummus',
+    // Without a key nothing can be tidied up. Tests that want to bring their own Claude, see claude-helpers.ts.
+    claude: { apiKey: '', model: 'claude-sonnet-5-6' },
+    ingredientNames: ['Olivenöl', 'Hummus'],
+    pause: 5,
+    ...options,
+  });
 
 export async function startApi(t: TestContext, options: Partial<ServiceOptions> = {}) {
   const dataDir = tempDir(t);
@@ -55,13 +63,13 @@ export async function startApi(t: TestContext, options: Partial<ServiceOptions> 
   const clock = { time: Date.UTC(2026, 0, 1) };
   const now = () => clock.time;
   const services = testServices({ db, dataDir, now, ...options });
-  services.queue.start();
+  services.start();
   const server = createApp({ db, dataDir, clientDir, origin: ORIGIN, now, services }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(async () => {
     server.closeAllConnections();
     server.close();
-    await services.queue.stop();
+    await services.stop();
     db.close();
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;

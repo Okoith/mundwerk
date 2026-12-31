@@ -32,6 +32,7 @@ const RULES = `Regeln:
 - Erfinde nichts. Fehlt eine Menge, bleibt "amount" null. Beschreibung und Dauer nur, wenn sie genannt wurden. Sind keine Portionen bekannt, frag nach.
 - Erlaubte Einheiten: ${UNITS.join(', ')}. Esslöffel bleiben EL, Teelöffel bleiben TL, nie in g oder ml umrechnen. Tassen, Unzen und andere Maße gibt es nicht. Frag dann nach der Menge in einer erlaubten Einheit, statt zu schätzen.
 - Mengen gehören in die Zutatenliste und nicht in den Schritttext, sonst stimmen sie bei anderen Portionen nicht. Zeiten gehören in den Schritttext.
+- Nenn bei jedem Schritt in "ingredients", welche Zutaten er braucht. Einen Anteil nur, wenn er bekannt ist.
 - Nimm vorhandene Kategorien aus list_categories. Neue nur, wenn keine passt und der Mensch es möchte.`;
 
 const imageId = z.string().describe('Bild-Id aus prepare_photo_upload und dem Upload danach, oder eine, die schon in diesem Rezept steckt.');
@@ -57,6 +58,15 @@ const fields = {
       z.strictObject({
         text: z.string().describe(`Höchstens ${LIMITS.stepText} Zeichen, ohne eigene Nummer.`),
         imageId: imageId.nullable().optional(),
+        ingredients: z
+          .array(
+            z.strictObject({
+              index: z.number().int().min(0).describe('Stelle der Zutat in "ingredients" des Rezepts, die erste hat 0.'),
+              share: z.number().gt(0).max(1).nullable().describe('Anteil an ihrer Menge: 1 ist alles, 0.5 die Hälfte. null, wenn nicht bekannt ist, wie viel davon hierher gehört.'),
+            }),
+          )
+          .optional()
+          .describe('Zutaten, die in diesem Schritt gebraucht werden. Die Anteile einer Zutat ergeben über alle Schritte höchstens 1. Leer oder weggelassen sucht die App sie selbst im Text.'),
       }),
     )
     .describe(`Alle Schritte in ihrer Reihenfolge, höchstens ${LIMITS.steps}.`),
@@ -88,6 +98,27 @@ const imagesOf = ({ coverImageId, steps }: RecipeContent) => [
   ...(coverImageId ? [{ id: coverImageId, place: 'Titelbild' }] : []),
   ...steps.flatMap(({ imageId: id }, index) => (id ? [{ id, place: `Schritt ${index + 1}` }] : [])),
 ];
+
+/** The steps point to places in the list of ingredients. If only that list changes, they have to follow. */
+function followIngredients({ ingredients, steps }: Recipe, changed: { name: string }[] | undefined): Recipe['steps'] {
+  if (!changed) return steps;
+  const placesOf = (list: { name: string }[], name: string) =>
+    list.flatMap((other, place) => (textKey(other.name) === textKey(name) ? [place] : []));
+  return steps.map((step, position) => ({
+    ...step,
+    ingredients: step.ingredients.map(({ index, share }) => {
+      const { name } = ingredients[index]!;
+      const [place, second] = placesOf(changed, name);
+      if (place === undefined || second !== undefined || placesOf(ingredients, name).length > 1) {
+        throw new HttpError(
+          400,
+          `Nicht gespeichert. Schritt ${position + 1} braucht „${name}“, und in der neuen Zutatenliste ist nicht klar, welche Zeile das ist. Schick auch "steps" vollständig mit, bei jedem Schritt mit "ingredients" passend zur neuen Liste.`,
+        );
+      }
+      return { index: place, share };
+    }),
+  }));
+}
 
 export interface ToolContext {
   recipes: Recipes;
@@ -251,7 +282,7 @@ export function createToolServer({ recipes, uploads, origin, findAccess }: ToolC
     'update_recipe',
     {
       title: 'Eigenes Rezept ändern',
-      description: `Ändert ein Rezept dieses Kontos. Fremde Rezepte gehen nicht, auch nicht für Admins. Lies es vorher mit get_recipe und gib dessen "version" als "baseVersion" mit. Weggelassene Felder bleiben, wie sie sind. "ingredients", "steps" und "tags" ersetzen immer die ganze Liste, schick sie also vollständig. Fotos bleiben erhalten: Gib bei jedem Schritt mit Foto dessen "imageId" wieder an.\n${RULES}`,
+      description: `Ändert ein Rezept dieses Kontos. Fremde Rezepte gehen nicht, auch nicht für Admins. Lies es vorher mit get_recipe und gib dessen "version" als "baseVersion" mit. Weggelassene Felder bleiben, wie sie sind. "ingredients", "steps" und "tags" ersetzen immer die ganze Liste, schick sie also vollständig. Gib bei jedem Schritt mit Foto dessen "imageId" wieder an und bei jedem Schritt die "ingredients", mit Stellen in der neuen Zutatenliste.\n${RULES}`,
       inputSchema: z.strictObject({
         id: recipeId,
         baseVersion: z.string().describe('"version" aus get_recipe, auf der die Änderung beruht.'),
@@ -265,7 +296,7 @@ export function createToolServer({ recipes, uploads, origin, findAccess }: ToolC
     },
     ({ id, baseVersion, removeImageIds = [], ...changes }, { user }) => {
       const current = recipes.get(id, user);
-      const content = parseRecipe({ ...current, ...changes });
+      const content = parseRecipe({ ...current, ...changes, steps: changes.steps ?? followIngredients(current, changes.ingredients) });
       // Otherwise the answer about rights or the newer version matters more.
       if (current.canEdit && current.updatedAt === baseVersion) {
         const kept = new Set(imagesOf(content).map((image) => image.id));
@@ -274,6 +305,14 @@ export function createToolServer({ recipes, uploads, origin, findAccess }: ToolC
           throw new HttpError(
             400,
             `Nicht gespeichert, dabei gingen Fotos verloren: ${lost.map((image) => `${image.place} (${image.id})`).join(', ')}. Gib die Bild-Ids als coverImageId oder als imageId beim passenden Schritt wieder an. Nur wenn der Mensch ein Foto ausdrücklich entfernen oder ersetzen will, nenn es in removeImageIds.`,
+          );
+        }
+        // An empty list says it on purpose, a missing one does not.
+        const silent = changes.steps?.findIndex((step) => !step.ingredients) ?? -1;
+        if (silent >= 0 && current.steps.some((step) => step.ingredients.length > 0)) {
+          throw new HttpError(
+            400,
+            `Nicht gespeichert, bei steps[${silent}] fehlen die Zutaten. In diesem Rezept steht bei Schritten, welche Zutaten sie brauchen: ${JSON.stringify(current.steps.map((step) => step.ingredients))}. Gib "ingredients" bei jedem Schritt an, passend zur neuen Zutatenliste. Eine leere Liste entfernt sie bei diesem Schritt.`,
           );
         }
       }

@@ -9,9 +9,33 @@ export const DRAFT_DAYS = 30;
 export type DraftStatus = 'uploaded' | 'transcribing' | 'structuring' | 'ready' | 'failed';
 export type SpeechService = 'whisper' | 'elevenlabs';
 
+/** Something Claude could not know or only assumes. Every one of them can be skipped. */
+export type Question =
+  /** All missing amounts in one question instead of ten. */
+  | { kind: 'amounts'; names: string[] }
+  /** Nobody said for how many. The recipe has the suggestion. */
+  | { kind: 'portions' }
+  /** Nobody said a name. The recipe has the suggestion. */
+  | { kind: 'title' }
+  | { kind: 'misheard'; heard: string; understood: string }
+  | { kind: 'open'; text: string };
+
 /** What the editor opens with. */
 export interface DraftResult {
   recipe: RecipeContent;
+  /** For each step what was said, word for word. */
+  quotes: (string | null)[];
+  questions: Question[];
+}
+
+/** "Aufräumen" in the editor. */
+export interface TidyJob {
+  id: string;
+  status: 'waiting' | 'ready' | 'failed';
+  /** What it was asked for. If the editor says something else by now, the proposal no longer fits. */
+  input: RecipeContent;
+  result: RecipeContent | null;
+  error: string | null;
 }
 
 export interface DraftSummary {
@@ -41,7 +65,9 @@ export interface Draft extends DraftSummary {
 export const countWords = (text: string) => text.match(/[\p{L}\p{M}\d]+(?:[.,'’-][\p{L}\p{M}\d]+)*/gu)?.length ?? 0;
 
 /** For the case that nobody tidies up: what was heard becomes the steps, everything else stays empty. */
-export function textToRecipe(transcript: string): RecipeContent {
+export const rawResult = (transcript: string): DraftResult => ({ recipe: textToRecipe(transcript), quotes: [], questions: [] });
+
+function textToRecipe(transcript: string): RecipeContent {
   const steps: string[] = [];
   // Only longer than one step for people who talk for minutes.
   for (let rest = transcript.trim(); rest && steps.length < LIMITS.steps; ) {
@@ -60,6 +86,6 @@ export function textToRecipe(transcript: string): RecipeContent {
     tags: [],
     coverImageId: null,
     ingredients: [],
-    steps: steps.map((text) => ({ text, imageId: null })),
+    steps: steps.map((text) => ({ text, imageId: null, ingredients: [] })),
   };
 }

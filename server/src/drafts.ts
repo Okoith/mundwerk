@@ -11,13 +11,14 @@ import {
   type DraftSummary,
   MAX_RECORDING_SIZE,
   type SpeechService,
-  textToRecipe,
+  rawResult,
 } from '../../shared/draft.ts';
 import { HttpError } from './errors.ts';
 import { recordingsPath, uploadsPath } from './paths.ts';
 import { readHead, receive } from './receive.ts';
 import type { Settings } from './settings.ts';
 import type { ListenProgress } from './speech.ts';
+import { describeFailure } from './stage-messages.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,22 +30,6 @@ const RECORDING = {
   tooLarge: 'Die Aufnahme ist zu groß. Höchstens 10 Minuten gehen.',
   empty: 'Die Aufnahme kam leer an. Versuch es noch einmal.',
 };
-
-const STILL_THERE = 'Deine Aufnahme ist noch da.';
-const MESSAGES: Record<string, string> = {
-  listening_unavailable: `Die Spracherkennung antwortet gerade nicht. ${STILL_THERE} Versuch es in ein paar Minuten noch einmal.`,
-  listening_died: `Beim Zuhören ist die Spracherkennung ausgefallen. ${STILL_THERE} Versuch es noch einmal.`,
-  listening_failed: `Das Zuhören hat nicht geklappt. ${STILL_THERE} Versuch es noch einmal.`,
-  recording_unreadable: 'Diese Aufnahme lässt sich nicht lesen. Verwirf sie und erzähl das Rezept noch einmal.',
-  recording_too_long: 'Die Aufnahme ist zu lang. Höchstens 10 Minuten gehen. Verwirf sie und erzähl das Rezept in zwei Teilen.',
-  recording_gone: 'Die Aufnahme gibt es nicht mehr, weil Mundwerk auf einen früheren Stand zurückgesetzt wurde. Verwirf den Entwurf und erzähl das Rezept noch einmal.',
-  nothing_heard: 'In der Aufnahme war nichts zu verstehen. Versuch es noch einmal oder verwirf sie und sprich näher am Handy.',
-  service_key_missing: `Für ElevenLabs fehlt der Schlüssel auf dem Server. ${STILL_THERE} Sag in der Familie Bescheid, wer Mundwerk verwaltet.`,
-  service_key_invalid: `ElevenLabs nimmt den Schlüssel nicht an. ${STILL_THERE} Sag in der Familie Bescheid, wer Mundwerk verwaltet.`,
-  service_unavailable: `ElevenLabs antwortet gerade nicht. ${STILL_THERE} Versuch es in ein paar Minuten noch einmal.`,
-  interrupted: `Das wurde mehrmals unterbrochen. ${STILL_THERE} Versuch es noch einmal.`,
-};
-const UNKNOWN = `Da ist etwas schiefgegangen. ${STILL_THERE} Versuch es noch einmal.`;
 
 export interface DraftRow {
   id: string;
@@ -175,7 +160,7 @@ export class Drafts {
     const row = this.#own(id, user);
     if (row.status === 'ready') return;
     if (row.status !== 'failed' || !row.transcript) throw new HttpError(409, 'Dieser Entwurf ist noch nicht so weit.');
-    this.finish(id, { recipe: textToRecipe(row.transcript) });
+    this.finish(id, rawResult(row.transcript));
   }
 
   /** Discards a draft with its recording. */
@@ -277,7 +262,7 @@ export class Drafts {
       title: result?.recipe.title ?? '',
       seconds: row.audio_seconds,
       createdAt: row.created_at,
-      error: row.status === 'failed' ? (MESSAGES[row.error ?? ''] ?? UNKNOWN) : null,
+      error: row.status === 'failed' ? describeFailure(row.error) : null,
     };
   }
 

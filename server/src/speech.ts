@@ -1,18 +1,6 @@
 import fs from 'node:fs';
 import type { SpeechService } from '../../shared/draft.ts';
-
-/** Why a stage did not work. The texts for people are in drafts.ts. */
-export class StageError extends Error {
-  readonly code: string;
-  /** The service may only be starting. Worth waiting for a moment. */
-  readonly isTemporary: boolean;
-
-  constructor(code: string, { isTemporary = false, cause }: { isTemporary?: boolean; cause?: unknown } = {}) {
-    super(code, { cause });
-    this.code = code;
-    this.isTemporary = isTemporary;
-  }
-}
+import { StageError } from './errors.ts';
 
 /** Everything in seconds. */
 export interface ListenProgress {
