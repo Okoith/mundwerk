@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { type Cooking, type Timer, isExpired, isOver, isRinging } from '../../../shared/cooking.ts';
+import { reportTimers } from '../push/timers.ts';
 import { forgetCookingPhotos } from './photos.ts';
 import { ring } from './sound.ts';
 
@@ -51,15 +52,17 @@ function show(cooking: Cooking | undefined, now = Date.now()): void {
     ticker = undefined;
   }
   for (const listener of listeners) listener();
+  reportTimers(cooking);
 }
 
 function tick(): void {
   show(view.cooking);
 }
 
-// A phone that was locked shows the right time at once.
+// A phone that was locked shows the right time at once. One that is being locked leaves
+// the timers to the server.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && view.cooking) tick();
+  if (view.cooking) tick();
 });
 
 function subscribe(listener: () => void) {

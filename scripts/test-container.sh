@@ -127,6 +127,13 @@ expect "recipe with a photo" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app
 expect "photo for people with an account" "$(media "$photo.webp" photos/before.webp)" 200
 expect "photo without a login" "$(cookie='' media "$photo.webp")" 401
 
+step "Notifications"
+push_key() { sql "SELECT private_key FROM push_keys"; }
+push_before="$(push_key)"
+expect "the server made its own key" "${#push_before}" 43
+expect "the app only gets the public part" "$(call "$app/api/push" | grep -c -e "$push_before" || true)" 0
+expect "no other addresses" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app/api/push/device" --json '{"timers":true,"recipes":true,"subscription":{"endpoint":"https://127.0.0.1/","keys":{}}}')" 400
+
 step "Claude"
 status() { curl -s -o /dev/null -w '%{http_code} %{content_type}' --noproxy '*' "$@"; }
 key="$(call "$app/api/mcp-keys" --json '{"name":"Test"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')"
@@ -269,6 +276,8 @@ rm -r data/images data/recordings data/draft-photos
 scripts/restore.sh "$first" --ja
 expect "health" "$(health)" 200
 expect "old data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf"
+expect "the key for notifications is still the same" "$([[ "$(push_key)" == "$push_before" ]] && echo same)" same
+if docker compose logs app | grep -q -e "$push_before"; then expect "log" "contains the key for notifications" clean; fi
 expect "old photo is back" "$(media "$photo.webp" photos/after.webp)" 200
 expect "in both sizes" "$(media "$photo-klein.webp")" 200
 expect "it is the same" "$(cmp photos/before.webp photos/after.webp && echo same)" same

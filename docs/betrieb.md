@@ -337,6 +337,21 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://mundwerk.okoith
 - Adressen unter `/mcp-upload/` stehen im Zugriffsprotokoll von nginx. Sie gelten einmal und höchstens
   10 Minuten, danach sind sie wertlos. Schlüssel protokolliert die App nie.
 
+## Mitteilungen
+
+Es ist nichts einzurichten. Den Schlüssel dafür erzeugt die App beim ersten Start selbst und legt ihn in
+die Datenbank. Damit ist er im Backup. Geht er verloren, müssen alle ihre Mitteilungen neu einschalten.
+
+Der Server ruft dafür von sich aus Adressen bei `push.apple.com`, `fcm.googleapis.com`,
+`updates.push.services.mozilla.com` und `notify.windows.com` auf, immer über Port 443. Eine Firewall für
+ausgehende Verbindungen müsste das erlauben.
+
+Klappt das Senden nicht, stehen im Protokoll der Dienst und die Fehlernummer, nie die Adresse eines Geräts:
+
+```bash
+cd /opt/mundwerk && docker compose logs app | grep Notification
+```
+
 ## Backup
 
 Gesichert werden Datenbank und Bilder, aber keine Aufnahmen und keine
@@ -425,6 +440,7 @@ cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
 | „Aufräumen" fehlt im Editor, Aufnahmen kommen als reiner Text | Der Schlüssel fehlt oder das Modell steht nicht in der Preisliste. Der Grund steht unter „Verwaltung", „KI-Verbrauch". |
 | „Gerade keine Verbindung" in der App | Handy ohne Internet oder App gestoppt. Die Oberfläche selbst ist auf dem Handy gespeichert. |
 | Claude meldet, dass die Verbindung nicht klappt | Schlüssel in „Mein Konto“ prüfen, dann die beiden Befehle unter „Claude im Chat (MCP)“. Bei Claude lässt sich ein Schlüssel nicht ändern, den Connector dort entfernen und neu anlegen. |
+| Mitteilungen kommen nicht an | Unter „Mein Konto", „Mitteilungen" eine Probe schicken. Fehlt der Knopf, sind sie auf diesem Gerät aus, zum Beispiel nach dem Abmelden. Kommt die Probe nicht, in den Einstellungen des Handys nachsehen und dann ins Protokoll. |
 | „Diese Anfrage kam nicht aus Mundwerk" beim Anmelden | Die Adresse passt nicht zu `PUBLIC_ORIGIN` in `docker-compose.yml`. |
 
 App anhalten und wieder starten:

@@ -399,26 +399,42 @@ Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" zwei Sch
   verweigert, steht da, wo man sie wieder einschaltet. Auf dem iPhone geht es nur in der
   installierten App. Im Browser führt der Punkt dort zur Anleitung oben.
 - **Timer:** Beim Starten meldet das Handy dem Server die Endzeit, ebenso beim Pausieren,
-  Verlängern und Beenden. Solange der Kochmodus sichtbar ist, klingelt nur er. Dafür nimmt er die
-  Mitteilung kurz vor dem Ende zurück und meldet sie wieder an, wenn er vorher verdeckt wird. Im
+  Verlängern und Beenden. Es schickt dabei die Restzeit, denn seine Uhr kann falsch gehen. Solange
+  Mundwerk sichtbar ist, egal auf welcher Seite, klingelt nur die App. Dafür nimmt sie die
+  Mitteilung 10 Sekunden vor dem Ende zurück und meldet sie wieder an, wenn sie vorher verdeckt wird. Im
   Zweifel kommt lieber beides als nichts. Text: Name des Rezepts, Schritt und Dauer. Antippen öffnet
   den Kochmodus beim Schritt. Ohne Netz geht der Timer wie bisher, nur ohne Mitteilung.
 - **Neues Rezept:** an alle anderen, die es eingeschaltet haben, nie an die Person selbst. Zehn Minuten
-  nach dem ersten Speichern, damit Versehen nicht gemeldet werden. Mehrere Rezepte aus dieser Zeit
-  kommen in einer Mitteilung. Zwischen 21 und 8 Uhr deutscher Zeit wartet sie bis 8 Uhr.
+  nach dem ersten Speichern, damit Versehen nicht gemeldet werden. Alle Rezepte, die bis
+  dahin gespeichert sind, kommen in einer Mitteilung, auch solche von mehreren Personen. Zwischen 21 und 8 Uhr deutscher Zeit wartet sie bis 8 Uhr.
   Änderungen, Wiederhergestelltes und Gelöschtes werden nicht gemeldet. Rezepte über
   Claude im Chat schon.
 - Nach einem Neustart gehen fällige Mitteilungen noch hinaus, Timer aber höchstens 10 Minuten
-  zu spät. Keine kommt doppelt.
+  zu spät. Keine kommt doppelt: Stirbt der Server mitten im Senden, fällt sie lieber aus.
+- Ist der Dienst überlastet oder nicht erreichbar, versucht der Server es bis zu fünfmal wieder, bei
+  Rezepten nie in der Nacht.
 - Ton und Vibration bestimmt das Handy. Stumm oder mit Fokus bleibt sie still. Die App verspricht
   nichts anderes.
 - **Sicherheit:** Die Adresse zum Zustellen kommt vom Handy. Der Server ruft nur `https`-Adressen der
   bekannten Dienste von Apple, Google, Mozilla und Microsoft auf, ohne Weiterleitungen zu folgen. Sonst
   könnte ein Konto den Server beliebige Adressen aufrufen lassen. Der Inhalt ist verschlüsselt.
+  Geprüft wird beim Einschalten und vor jedem Senden:
+
+  | Dienst | Erlaubt | Quelle |
+  |---|---|---|
+  | Apple | `*.push.apple.com` | [Apple](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) |
+  | Google | `fcm.googleapis.com` | [Chrome](https://developer.chrome.com/blog/web-push-interop-wins) |
+  | Mozilla | `updates.push.services.mozilla.com` | [autopush](https://mozilla-services.github.io/autopush-rs/) |
+  | Microsoft | `*.notify.windows.com` | [WNS](https://learn.microsoft.com/windows/apps/develop/notifications/push-notifications/wns-overview) |
+
+  Dass Edge diese Adressen auch für Webseiten benutzt, ist nur aus Berichten bekannt. **[Annahme]**
+- Jede Nachricht wird sofort angezeigt, auch eine kaputte. Sonst entzieht Safari die Erlaubnis (Apple,
+  gleiche Seite). Es gibt keine stillen Nachrichten.
 - Den VAPID-Schlüssel erzeugt der Server beim ersten Start selbst und hebt ihn in der Datenbank auf.
   Der private Teil verlässt den Server nur im Backup und steht nie im Log.
 - Abmelden, Sperren und ein neues Startpasswort beenden die Mitteilungen für das Gerät oder das
-  Konto. Meldet der Dienst eine Adresse als ungültig, wird sie gelöscht.
+  Konto, ebenso eine abgelaufene Anmeldung. Danach schaltet man sie neu ein. Wer sein Passwort selbst
+  ändert, behält sie auf diesem Gerät und verliert sie auf den anderen. Meldet der Dienst eine Adresse als ungültig, wird sie gelöscht.
 
 ### Verwaltung (nicht im Mockup, nur Admin)
 Eine Übersicht mit einer Karte je Bereich. Ein Bereich erscheint erst, wenn er
@@ -747,13 +763,14 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
 | Schriften | Young Serif und Nunito, **selbst ausgeliefert**. Für das PDF dieselben als TTF aus `@expo-google-fonts` |
 | PDF | `pdfkit`, zeichnet Text und Bilder selbst, ohne Browser |
+| Mitteilungen | `web-push`, nur zum Verschlüsseln und Unterschreiben (RFC 8291 und 8292), denn Kryptografie schreibt man nicht selbst. Gesendet wird mit dem eigenen `fetch`, damit Adressen und Weiterleitungen geprüft sind |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
 | Claude | `@anthropic-ai/sdk`, das offizielle Paket, für Streaming und eindeutige Fehler |
 | MCP | `@modelcontextprotocol/server`, Schemas mit `zod`, das es ohnehin mitbringt |
 | Tests | `node:test`, für die Oberfläche Playwright |
 
 Vorbild ist die eigene App Dungeon Crawler World: ein Repo, ein Build, Express
-liefert die Oberfläche mit aus. Kein Socket.IO. Web Push erst mit Stufe 2.4, nur für Mitteilungen.
+liefert die Oberfläche mit aus. Kein Socket.IO. Web Push nur für Mitteilungen.
 
 ### Betrieb
 - Adresse: `mundwerk.okoith.de`, nginx davor, HTTPS.
@@ -866,7 +883,7 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 1. Einkaufsliste und „Als PDF teilen", zusammen mit Stufe 1.8 in Version 2.1.0
 2. Kochmodus mit Timer
 3. Rezept aus Foto, dazu Kategorien in der Verwaltung, zusammen mit 2.2 in Version 2.3.0
-4. Mitteilungen und Hilfe zum Installieren
+4. Mitteilungen und Hilfe zum Installieren, Version 2.4.0
 
 ### Später, Reihenfolge offen
 Eigene Varianten, Wochenplan, Familienkochbuch als PDF, Import aus Webseite, Bewertungen und
@@ -886,6 +903,9 @@ persönliche Notizen, Vorlesen im Kochmodus.
 - [x] Illustrationen nachgebessert (2.1.1), Probe gut, 31.12.2026
 - [x] Kochmodus auf dem iPhone: Ton, Wake Lock und Drehung, 31.12.2026
 - [ ] Kochmodus auf Android
+- [ ] Vorschläge und Korrektur der iPhone-Tastatur beim Feld „Gericht" und bei „Kategorie" (2.4.0)
+- [ ] Installieren nach der Anleitung auf iPhone, iPad und Android
+- [ ] Mitteilungen auf iPhone und Android: gesperrt, andere App offen, Antippen, stumm
 - [x] Rezept aus Foto auf dem iPhone mit zwei echten Rezepten, 31.12.2026
 - [ ] Rezept aus Foto mit Handschrift
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen

@@ -65,7 +65,7 @@ const apple = [
     <Drawn>
       <SwitchIcon size={22} />
     </Drawn>{' '}
-    <b>„Als Web-App öffnen“</b> an. Nur so gehen später auch Mitteilungen.
+    <b>„Als Web-App öffnen“</b> an. Nur so gehen auch Mitteilungen.
   </>,
   <>
     Tippe auf <b>„Hinzufügen“</b>. Danach liegt Mundwerk auf deinem Home-Bildschirm.

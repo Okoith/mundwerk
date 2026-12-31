@@ -1,4 +1,4 @@
-/** What a phone shows. Also read by client/public/push-worker.js. */
+/** What a phone shows. Also read by client/public/push.js. */
 export interface PushMessage {
   title: string;
   body: string;
@@ -32,4 +32,9 @@ export interface PushTimer {
   left: number;
 }
 
-export const PUSH_LIMITS = { timers: 20, text: 100, left: 48 * 60 * 60 * 1000 };
+export const PUSH_LIMITS = {
+  timers: 20,
+  text: 100,
+  /** In ms. The longest time a step can ask for is a week, see durations.ts. */
+  left: 8 * 24 * 60 * 60 * 1000,
+};

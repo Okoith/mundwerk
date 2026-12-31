@@ -20,6 +20,8 @@ export default defineConfig({
       // Registered in src/update.ts, which also handles updates.
       injectRegister: null,
       workbox: {
+        // Shows the notifications, see client/public/push.js.
+        importScripts: ['push.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
         // Claude takes the page of the app at the last two for a login with OAuth.

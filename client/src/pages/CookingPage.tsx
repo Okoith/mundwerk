@@ -20,6 +20,7 @@ import {
 import type { Duration } from '../../../shared/durations.ts';
 import { LIMITS, type Recipe } from '../../../shared/recipe.ts';
 import { request } from '../api.ts';
+import { FormError } from '../components/fields.tsx';
 import { ClockIcon, CrossIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
@@ -28,6 +29,8 @@ import { loadPhotos } from '../cooking/photos.ts';
 import { unlockSound } from '../cooking/sound.ts';
 import { changeCooking, changeTimer, cookingPath, overTimers, setCooking, useCooking } from '../cooking/store.ts';
 import { useReturnTo } from '../history.ts';
+import { ability, changePush, usePushWishes } from '../push/device.ts';
+import { useAction } from '../useAction.ts';
 import { keepScreenOn } from '../wakeLock.ts';
 
 export function CookingPage() {
@@ -37,9 +40,11 @@ export function CookingPage() {
 
 function OneRecipe({ id }: { id: string }) {
   const { cooking } = useCooking();
-  const [parameters] = useSearchParams();
+  const [parameters, setParameters] = useSearchParams();
   const wanted = Number(parameters.get('portionen'));
   const portions = Number.isInteger(wanted) && wanted >= 1 && wanted <= LIMITS.portions ? wanted : undefined;
+  // A notification leads to the step of its timer.
+  const wantedStep = Number(parameters.get('schritt')) - 1;
   const [error, setError] = useState('');
   const [isAsked, setAsked] = useState(false);
   const isOwn = cooking?.recipe.id === id;
@@ -47,13 +52,15 @@ function OneRecipe({ id }: { id: string }) {
   const current = useRef(cooking);
   current.current = cooking;
 
+  const stepOf = ({ steps }: Recipe) => (Number.isInteger(wantedStep) && wantedStep >= 0 && wantedStep < steps.length ? wantedStep : 0);
+
   async function load() {
     setError('');
     try {
       const recipe = await request<Recipe>('GET', `/recipes/${id}`);
       const now = current.current;
       if (now?.recipe.id !== id) {
-        setCooking({ recipe, portions: portions ?? recipe.basePortions, step: 0, timers: [], usedAt: 0, isClosed: false });
+        setCooking({ recipe, portions: portions ?? recipe.basePortions, step: stepOf(recipe), timers: [], usedAt: 0, isClosed: false });
       } else if (now.recipe.updatedAt !== recipe.updatedAt) setCooking(updateRecipe(now, recipe));
     } catch (reason) {
       // With a recipe on the phone nobody needs the network.
@@ -66,6 +73,14 @@ function OneRecipe({ id }: { id: string }) {
     if (isOwn) changeCooking({ isClosed: false, ...(portions ? { portions } : {}) });
     void load();
   }, [isAsked]);
+
+  useEffect(() => {
+    if (!isOwn || !parameters.has('schritt')) return;
+    changeCooking({ step: stepOf(cooking.recipe) });
+    // Otherwise a reload later on would jump back to it.
+    parameters.delete('schritt');
+    setParameters(parameters, { replace: true });
+  }, [isOwn, parameters]);
 
   if (isBusyElsewhere && !isAsked) return <OtherPot cooking={cooking} onGoOn={() => (setCooking(undefined), setAsked(true))} />;
   if (isOwn && cooking.recipe.steps.length > 0) return <Kitchen cooking={cooking} />;
@@ -82,7 +97,8 @@ const button = 'min-h-14 flex-none cursor-pointer rounded-[18px] px-5 text-lg fo
 const dark = `${button} bg-oliv text-creme`;
 const outlined = `${button} border-2 border-oliv text-oliv`;
 const quiet = `${button} bg-salbei text-oliv-dunkel`;
-const HINT = 'mundwerk:kochen-hinweis';
+// Not the name from 2.3, so that everybody hears about the notifications once.
+const HINT = 'mundwerk:timer-hinweis';
 
 function knowsHint(): boolean {
   try {
@@ -316,26 +332,7 @@ function Kitchen({ cooking }: { cooking: Cooking }) {
             </ul>
           </Cover>
         ) : sheet?.name === 'hint' ? (
-          <Question
-            text="Lass Mundwerk offen, solange ein Timer läuft."
-            more="Ist das Handy gesperrt oder eine andere App offen, kann der Timer nicht zuverlässig klingeln. Kommst du zurück, siehst du, was abgelaufen ist und seit wann."
-          >
-            <button
-              type="button"
-              autoFocus
-              className={dark}
-              onClick={() => {
-                setSheet(undefined);
-                try {
-                  localStorage.setItem(HINT, 'gesehen');
-                } catch {
-                  // Then it is said again next time.
-                }
-              }}
-            >
-              Verstanden
-            </button>
-          </Question>
+          <TimerHint onClose={() => setSheet(undefined)} />
         ) : (
           sheet?.name === 'leave' && (
             <Question text={timers.length === 1 ? 'Ein Timer läuft noch.' : `${timers.length} Timer laufen noch.`} more="Sie klingeln nicht mehr, wenn du jetzt aufhörst.">
@@ -386,6 +383,50 @@ function Question({ text, more, children }: { text: string; more: string; childr
       <p className="max-w-2xl text-lg">{more}</p>
       <div className="flex flex-wrap gap-3">{children}</div>
     </section>
+  );
+}
+
+/** Said once, at the first timer. */
+function TimerHint({ onClose }: { onClose(): void }) {
+  const wishes = usePushWishes();
+  const { busy, error, run } = useAction();
+  const can = ability();
+  const isOn = wishes?.timers === true;
+  const isOffered = can === 'yes' && wishes !== undefined && !isOn;
+  function close() {
+    try {
+      localStorage.setItem(HINT, 'gesehen');
+    } catch {
+      // Then it is said again next time.
+    }
+    onClose();
+  }
+  const more = isOn
+    ? 'Ist das Handy gesperrt oder eine andere App offen, kann der Timer nicht zuverlässig klingeln. Dann bekommst du eine Mitteilung. Ist das Handy stumm, bleibt sie still.'
+    : `Ist das Handy gesperrt oder eine andere App offen, kann der Timer nicht zuverlässig klingeln. ${
+        isOffered
+          ? 'Schalte dafür Mitteilungen ein. Ist das Handy stumm, bleiben auch sie still.'
+          : can === 'install'
+            ? 'Vom Home-Bildschirm aus geht es mit Mitteilungen. Wie das geht, steht unter „Mein Konto“.'
+            : 'Kommst du zurück, siehst du, was abgelaufen ist und seit wann.'
+      }`;
+  return (
+    <Question text="Lass Mundwerk offen, solange ein Timer läuft." more={more}>
+      <FormError message={error} />
+      {isOffered && (
+        <button
+          type="button"
+          disabled={busy}
+          className={`${dark} disabled:opacity-60`}
+          onClick={() => run(async () => (await changePush({ timers: true, recipes: wishes?.recipes ?? false }), close()))}
+        >
+          Mitteilungen einschalten
+        </button>
+      )}
+      <button type="button" autoFocus className={isOffered ? outlined : dark} onClick={close}>
+        Verstanden
+      </button>
+    </Question>
   );
 }
 
