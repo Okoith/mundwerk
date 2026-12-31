@@ -101,7 +101,7 @@ test('recipes and own entries become one list in the order of the shop', async (
   await basket(page).click();
   await expect(box(page, 'Mehl 250 g')).not.toBeChecked();
 
-  await page.getByRole('button', { name: 'Spülmittel löschen' }).click();
+  await arrives(page, () => page.getByRole('button', { name: 'Spülmittel löschen' }).click());
   await expect(box(page, 'Spülmittel')).toHaveCount(0);
 
   // In the trash means off the list.
