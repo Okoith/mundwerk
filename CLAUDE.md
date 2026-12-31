@@ -65,4 +65,7 @@ ohne Rückfrage übernommen.
 - Code, Bezeichner und Kommentare auf Englisch. Kommentare erklären das Warum.
 - Touch-Flächen mindestens 44 px, Eingabefelder mindestens 16 px Schrift, sonst
   zoomt das iPhone hinein. Text mit Kontrast mindestens 4,5:1.
+- Felder für Gerichte, Kategorien und Zutaten heißen nicht „Name", auch nicht in `id`, `name` und
+  Platzhalter. Das iPhone hält sie sonst offenbar für ein Kontaktfeld und schlägt den eigenen Namen
+  statt Wörtern vor. `autocomplete="off"` hat das nicht verhindert.
 - Farben und Schriften nur über die Tokens aus `design/README.md`.
