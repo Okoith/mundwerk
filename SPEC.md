@@ -71,6 +71,9 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **recipe_originals**: `id`, `recipe_id`, `position` (aufgehobene Fotos der Seite)
 - **tidy_jobs**: `id`, `user_id`, `status`, `input`, `result` (beide JSON), `error`, `attempts`,
   `created_at` (Vorschläge von „Aufräumen", 7 Tage aufgehoben)
+- **push_devices**: `id`, `user_id`, `endpoint` (eindeutig), `keys` (JSON), `wants_timers`,
+  `wants_recipes`, `created_at`
+- **push_queue**: `id`, `device_id`, `kind` (Timer oder Rezept), `due_at`, `payload` (JSON)
 - **mcp_keys**: `id`, `user_id`, `name`, `key_hash`, `created_at`, `last_used_at`
 - **photo_uploads**: `secret_hash`, `key_id`, `expires_at` (einmalige Adressen für ein Foto)
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
@@ -322,14 +325,15 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 - Der Bildschirm bleibt an (Wake Lock), auch nach der Rückkehr in die App. Klappt das nicht, sagt
   die App es.
 - **Grenze:** Ist das Handy gesperrt oder eine andere App offen, kann eine Web-App nicht
-  zuverlässig klingeln. Der Kochmodus sagt das beim ersten Timer einmal. Beim Zurückkommen zeigt
+  zuverlässig klingeln. Dafür gibt es Mitteilungen, siehe unten. Der Kochmodus sagt das beim ersten
+  Timer einmal und bietet an, sie einzuschalten. Beim Zurückkommen zeigt
   er, was abgelaufen ist und seit wann.
 - Schließen mit ✕ behält Schritt und Timer. Solange zeigt die App unten eine Leiste „Weiterkochen"
   mit der nächsten Zeit, auf allen Seiten außer beim Bearbeiten und Aufnehmen. Dort erscheint sie
   nur, wenn ein Timer klingelt. Gekocht wird ein Rezept zur Zeit. Läuft beim
   Wechsel noch ein Timer, fragt die App.
-- Ton, Wake Lock und Drehung auf echten Geräten prüfen, vor allem in der installierten App
-  auf dem iPhone.
+- Ton (auch bei stummem iPhone), Wake Lock und Drehung sind in der installierten App auf dem iPhone
+  geprüft, 31.12.2026. Android fehlt noch.
 
 ### Kategorien in der Verwaltung (nicht im Mockup)
 Nur für Admins. Liste aller Kategorien mit Zahl der Rezepte.
@@ -361,6 +365,53 @@ Ganz unten für alle:
 Wartet eine neue Version, steht auf der Startseite „Neue Version da" mit „Jetzt laden". Die
 App lädt nie von selbst neu, und im Editor erscheint kein Hinweis. Beim Zurückkehren in die
 App sucht sie höchstens einmal pro Stunde. Anmeldung und ungespeicherte Eingaben bleiben.
+
+### Installieren (nicht im Mockup)
+Hilfe, um Mundwerk auf den Home-Bildschirm zu legen. Sie erscheint nur im Browser, nie in der
+installierten App.
+
+- **Startseite:** eine Karte „Mundwerk als App", die sich wegtippen lässt. Danach kommt sie auf
+  diesem Gerät nicht wieder. **Mein Konto:** „Zum Home-Bildschirm hinzufügen", dauerhaft.
+- **Android und andere mit `beforeinstallprompt`:** Der Knopf öffnet den Dialog des Browsers. Das
+  Ereignis kommt früh und wird deshalb schon beim Laden gemerkt. Fehlt es, steht dort eine kurze
+  Anleitung über das Menü des Browsers.
+- **iPhone und iPad:** Webseiten können dort nichts öffnen, was installiert. Auch das Teilen-Menü
+  aus `navigator.share` hilft nicht, darin fehlt der Punkt. Der Knopf zeigt deshalb eine Anleitung
+  mit gezeichneten Symbolen in der Reihenfolge des Browsers: Teilen, „Zum Home-Bildschirm", „Als
+  Web-App öffnen" anlassen, Hinzufügen. Wo der Teilen-Knopf sitzt, hängt von iOS und Browser ab. Die
+  Anleitung nennt den üblichen Ort und auch den Weg über „•••".
+- Danach muss man sich in der installierten App einmal neu anmelden. Das steht dabei.
+- In Browsern innerhalb anderer Apps steht: „Öffne diese Seite in Safari" oder „in Chrome", mit
+  Knopf zum Kopieren der Adresse.
+
+### Mitteilungen (nicht im Mockup)
+Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" zwei Schalter, am Anfang aus:
+**Timer abgelaufen** und **Neues Rezept in der Familie**. Dazu „Probe schicken".
+
+- Um Erlaubnis fragt die App nur nach einem Tipp auf einen Schalter, nie von selbst. Ist sie
+  verweigert, steht da, wo man sie wieder einschaltet. Auf dem iPhone geht es nur in der
+  installierten App. Im Browser führt der Punkt dort zur Anleitung oben.
+- **Timer:** Beim Starten meldet das Handy dem Server die Endzeit, ebenso beim Pausieren,
+  Verlängern und Beenden. Solange der Kochmodus sichtbar ist, klingelt nur er. Dafür nimmt er die
+  Mitteilung kurz vor dem Ende zurück und meldet sie wieder an, wenn er vorher verdeckt wird. Im
+  Zweifel kommt lieber beides als nichts. Text: Name des Rezepts, Schritt und Dauer. Antippen öffnet
+  den Kochmodus beim Schritt. Ohne Netz geht der Timer wie bisher, nur ohne Mitteilung.
+- **Neues Rezept:** an alle anderen, die es eingeschaltet haben, nie an die Person selbst. Zehn Minuten
+  nach dem ersten Speichern, damit Versehen nicht gemeldet werden. Mehrere Rezepte aus dieser Zeit
+  kommen in einer Mitteilung. Zwischen 21 und 8 Uhr deutscher Zeit wartet sie bis 8 Uhr.
+  Änderungen, Wiederhergestelltes und Gelöschtes werden nicht gemeldet. Rezepte über
+  Claude im Chat schon.
+- Nach einem Neustart gehen fällige Mitteilungen noch hinaus, Timer aber höchstens 10 Minuten
+  zu spät. Keine kommt doppelt.
+- Ton und Vibration bestimmt das Handy. Stumm oder mit Fokus bleibt sie still. Die App verspricht
+  nichts anderes.
+- **Sicherheit:** Die Adresse zum Zustellen kommt vom Handy. Der Server ruft nur `https`-Adressen der
+  bekannten Dienste von Apple, Google, Mozilla und Microsoft auf, ohne Weiterleitungen zu folgen. Sonst
+  könnte ein Konto den Server beliebige Adressen aufrufen lassen. Der Inhalt ist verschlüsselt.
+- Den VAPID-Schlüssel erzeugt der Server beim ersten Start selbst und hebt ihn in der Datenbank auf.
+  Der private Teil verlässt den Server nur im Backup und steht nie im Log.
+- Abmelden, Sperren und ein neues Startpasswort beenden die Mitteilungen für das Gerät oder das
+  Konto. Meldet der Dienst eine Adresse als ungültig, wird sie gelöscht.
 
 ### Verwaltung (nicht im Mockup, nur Admin)
 Eine Übersicht mit einer Karte je Bereich. Ein Bereich erscheint erst, wenn er
@@ -695,7 +746,7 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Tests | `node:test`, für die Oberfläche Playwright |
 
 Vorbild ist die eigene App Dungeon Crawler World: ein Repo, ein Build, Express
-liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
+liefert die Oberfläche mit aus. Kein Socket.IO. Web Push erst mit Stufe 2.4, nur für Mitteilungen.
 
 ### Betrieb
 - Adresse: `mundwerk.okoith.de`, nginx davor, HTTPS.
@@ -808,6 +859,7 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 1. Einkaufsliste und „Als PDF teilen", zusammen mit Stufe 1.8 in Version 2.1.0
 2. Kochmodus mit Timer
 3. Rezept aus Foto, dazu Kategorien in der Verwaltung, zusammen mit 2.2 in Version 2.3.0
+4. Mitteilungen und Hilfe zum Installieren
 
 ### Später, Reihenfolge offen
 Eigene Varianten, Wochenplan, Familienkochbuch als PDF, Import aus Webseite, Bewertungen und
@@ -824,9 +876,11 @@ persönliche Notizen, Vorlesen im Kochmodus.
 
 - [x] Erste echte Aufnahme mit Whisper und Claude auf dem Server, iPhone, 31.12.2026
 - [x] Einkaufsliste ohne Netz und PDF auf dem iPhone, 31.12.2026
-- [ ] Illustrationen nachbessern (2.1.1), Probe wiederholen, danach Schalter einschalten
-- [ ] Kochmodus auf iPhone und Android: Ton, Wake Lock, Drehung, Rückkehr nach dem Sperren
-- [ ] Rezept aus Foto: Probe mit echten Seiten auf dem Server, danach Kamera und Mediathek am Handy
+- [x] Illustrationen nachgebessert (2.1.1), Probe gut, 31.12.2026
+- [x] Kochmodus auf dem iPhone: Ton, Wake Lock und Drehung, 31.12.2026
+- [ ] Kochmodus auf Android
+- [x] Rezept aus Foto auf dem iPhone mit zwei echten Rezepten, 31.12.2026
+- [ ] Rezept aus Foto mit Handschrift
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen
   Funktion
 - [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026
