@@ -15,7 +15,8 @@ ohne Rückfrage übernommen.
 ## Harte Regeln
 
 1. **Die KI speichert nie selbst.** Jedes Ergebnis geht erst in den Editor, ein
-   Mensch prüft und speichert.
+   Mensch prüft und speichert. Einzige Ausnahme ist der MCP-Server: Darüber darf gespeichert
+   werden, nachdem der Mensch das Rezept im Chat gesehen und bestätigt hat.
 2. **Die KI erfindet nichts.** Fehlende Mengen bleiben leer, Vermutungen werden als
    Rückfrage gezeigt.
 3. **Nur die Einheiten aus der Spec.** Löffel nur als EL und TL, ohne
