@@ -14,6 +14,19 @@ services:
     user: "1000:1000"
     environment:
       PUBLIC_ORIGIN: https://mundwerk.okoith.de
+      WHISPER_URL: http://whisper:8000
+      # Secrets come from .env, one by one and only for this service. Empty is fine, the
+      # app then says in the administration what is missing.
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+    networks:
+      - default
+      - whisper
+    depends_on:
+      # Starts together with the app, also when only "app" is named. If it cannot run, the
+      # app starts anyway. That is why Whisper has no healthcheck, "--wait" would wait for it.
+      whisper:
+        condition: service_started
+        required: false
     ports:
       - "127.0.0.1:3001:3001"
     volumes:
@@ -51,3 +64,42 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+  whisper:
+    build:
+      # A folder of its own, so that changes to the app never load the model again.
+      context: ./whisper
+      args:
+        # Only the checks on GitHub set these, to a tiny model.
+        WHISPER_MODEL: ${WHISPER_MODEL:-dropbox-dash/faster-whisper-large-v3-turbo}
+        WHISPER_REVISION: ${WHISPER_REVISION:-0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf}
+    image: mundwerk-whisper:local
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    # No port and no internet, only the app can reach it.
+    networks:
+      - whisper
+    mem_limit: 2600m
+    memswap_limit: 2600m
+    # It is the first to go when the whole server runs out of memory.
+    oom_score_adj: 500
+    cpus: 2.0
+    cpu_shares: 128
+    pids_limit: 100
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  whisper:
+    internal: true
