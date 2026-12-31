@@ -5,6 +5,7 @@ Familienkochbuch, mit frischem Grün. Bewusst nicht kühl und minimalistisch. Nu
 heller Modus.
 
 - `bilder/`: Bildschirmfotos aller Ansichten, **maßgeblich für das Aussehen**
+- `pdf/muster-rezept.pdf`: Vorlage für „Als PDF teilen", mit einem erfundenen Rezept
 - `illustrationen/`: gezeichnete Gerichte, Stilvorlage und Startbestand
 - `mockup.dc.html`: Quelltext des klickbaren Entwurfs, zum Nachschlagen von Maßen,
   Texten und Verhalten

@@ -245,6 +245,31 @@ Einträge auf.
 - Was auf dem Handy liegt, gehört zum Konto. Beim Abmelden wird es gelöscht. Gibt es noch nicht
   Abgeglichenes, warnt die App vorher.
 
+### Als PDF teilen (`13`)
+Der Knopf „Als PDF teilen" steht im Rezept, für alle Angemeldeten und alle Rezepte. Maßgeblich für
+das Aussehen ist `design/pdf/muster-rezept.pdf`.
+
+- Inhalt: Name, „Von" und Name des Erstellers (auch beim eigenen Rezept, nie „Von dir"),
+  Beschreibung, Portionen, Dauer, Zutaten, Schritte, Titelbild und alle Schrittfotos. Was fehlt,
+  hinterlässt keine Lücke. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
+- Die Mengen gelten für die gerade gewählten Portionen.
+- Titelbild ist das eigene Foto, sonst die Illustration. Ohne beides geht der Kopf über die
+  ganze Breite. Den leeren Teller und „Bild wird gerade gemalt" gibt es im PDF nie.
+- A4 hochkant, weißer Grund, damit wenig Farbe verbraucht wird. Text bleibt Text und lässt sich
+  kopieren. Schriften sind eingebettet. Fußzeile mit Rezeptname und „Seite 1 von 2".
+- Ein Schritt wird nicht auf zwei Seiten geteilt, sein Foto bleibt bei ihm. Nur ein Schritt, der
+  länger als eine Seite ist, darf umbrechen. Eine Überschrift steht nie allein am Seitenende.
+- Bilder im PDF sind verkleinert, damit es in Mail und Messenger passt. Ziel sind höchstens 5 MB,
+  auch bei einem Rezept mit vielen Fotos.
+- Erzeugt wird es auf dem Server, ohne Browser im Container, nacheinander und in einem eigenen
+  Prozess wie bei den Fotos. Es wird nicht gespeichert. Der Druckdialog der Webseite reicht nicht,
+  weil jedes Handy ihn anders umsetzt.
+- Dateiname ist der Rezeptname, ohne Zeichen, die in Dateinamen stören.
+- Auf dem Handy öffnet sich das Teilen-Menü mit der Datei, dort gibt es auch „Drucken". Das iPhone
+  verlangt dafür einen frischen Tipp. Deshalb wird das PDF erst erstellt, danach erscheint der
+  Knopf „Teilen". Kann ein Browser keine Dateien teilen, wird es geöffnet oder heruntergeladen.
+- Es bleibt dabei: kein Link, über den Fremde in die App kommen.
+
 ### Kochmodus (`10`, `11`)
 - Immer Querformat, bildschirmfüllend, ein Schritt. Hochkant gehalten wird der
   Inhalt um 90° gedreht, damit es auch mit Drehsperre klappt.
@@ -642,7 +667,7 @@ erst mit der Stufe, in der sie etwas tun.
 und speichert, auf iPhone und Android, jeweils in der installierten App.
 
 ### Stufe 2: Kochen und einkaufen
-1. Einkaufsliste, zusammen mit Stufe 1.8 in Version 2.1.0
+1. Einkaufsliste und „Als PDF teilen", zusammen mit Stufe 1.8 in Version 2.1.0
 2. Kochmodus mit Timer
 3. Eigene Varianten
 
