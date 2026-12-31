@@ -42,3 +42,16 @@ export async function expectUsable(page: Page) {
   });
   expect(problems, page.url()).toEqual([]);
 }
+
+/** Logs in with an account that nobody else uses. */
+export async function becomeNewPerson(page: Page): Promise<void> {
+  const name = newName();
+  const password = await createUser(page, name);
+  await page.context().clearCookies();
+  await page.goto('/');
+  await login(page, name, password);
+  await page.getByLabel('Neues Passwort', { exact: true }).fill('kochen-macht-spass');
+  await page.getByLabel('Neues Passwort wiederholen', { exact: true }).fill('kochen-macht-spass');
+  await page.getByRole('button', { name: 'Passwort speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Was kochen wir heute?');
+}

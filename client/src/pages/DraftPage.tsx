@@ -55,7 +55,7 @@ function OneDraft({ id }: { id: string }) {
 }
 
 function Review({ draft, store }: { draft: Draft; store: DraftStore }) {
-  const [start] = useState(() => ({ id: draft.id, baseVersion: null, form: toForm(draft.result!.recipe) }));
+  const [start] = useState(() => ({ id: draft.id, baseVersion: null, form: toForm(draft.result!.recipe, draft.result!.quotes), questions: draft.result!.questions }));
   return (
     <Editor
       title="Passt das so?"

@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
-import { createUser, expectUsable, login, newName } from './helpers.ts';
+import { becomeNewPerson, expectUsable } from './helpers.ts';
 
 const record = (page: Page) => page.getByRole('button', { name: 'Antippen und loslegen' });
 const finish = (page: Page) => page.getByRole('button', { name: 'Fertig erzählt' });
@@ -7,17 +7,7 @@ const send = (page: Page) => page.getByRole('button', { name: 'Rezept aufschreib
 const title = (page: Page) => page.getByRole('heading', { level: 1 });
 
 /** Everyone has their own drafts, so every test takes an account of its own. */
-test.beforeEach(async ({ page }) => {
-  const name = newName();
-  const password = await createUser(page, name);
-  await page.context().clearCookies();
-  await page.goto('/');
-  await login(page, name, password);
-  await page.getByLabel('Neues Passwort', { exact: true }).fill('kochen-macht-spass');
-  await page.getByLabel('Neues Passwort wiederholen', { exact: true }).fill('kochen-macht-spass');
-  await page.getByRole('button', { name: 'Passwort speichern' }).click();
-  await expect(title(page)).toHaveText('Was kochen wir heute?');
-});
+test.beforeEach(({ page }) => becomeNewPerson(page));
 
 async function recordFor(page: Page, seconds: string) {
   await page.goto('/neu');
@@ -54,18 +44,33 @@ test('from telling to the saved recipe', async ({ page }) => {
   await expect(title(page)).toHaveText('Dein Rezept wird aufgeschrieben');
   await expect(title(page)).toHaveText('Passt das so?', { timeout: 20_000 });
   await expectUsable(page);
-  await expect(page.getByLabel('Schritt 1', { exact: true })).toHaveValue(/Also, heute gibt es Mondeier/);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Mondeier');
+  // Word for word above what became of it, and what the step needs below.
+  const step = page.getByRole('listitem').filter({ has: page.getByLabel('Schritt 2', { exact: true }) });
+  await expect(step).toContainText('„Dann streust du Cheyenne-Pfeffer und Schnittlauch drüber.“');
+  await expect(step).toContainText('Dafür: Cayennepfeffer, Schnittlauch');
 
-  // Looking at it later loses nothing.
-  await page.getByLabel('Name', { exact: true }).fill('Mondeier');
+  const questions = page.getByRole('region', { name: 'Rückfragen' }).getByRole('group');
+  await expect(questions).toHaveCount(3);
+  await expect(questions.nth(1)).toContainText('Cayennepfeffer und Schnittlauch');
+  await questions.nth(1).getByRole('button', { name: 'Ja, ergänzen' }).click();
+  await expect(page.getByLabel('Menge der Zutat 2')).toBeFocused();
+  await questions.filter({ hasText: 'Meintest du' }).getByRole('button', { name: 'Nein, „Cheyenne-Pfeffer“' }).click();
+  await expect(page.getByLabel('Zutat 2', { exact: true })).toHaveValue('Cheyenne-Pfeffer');
+  await expect(page.getByLabel('Schritt 2', { exact: true })).toHaveValue('Cheyenne-Pfeffer und Schnittlauch darüberstreuen.');
+
+  // Looking at it later loses nothing, and answers are not asked for again.
+  await page.getByLabel('Beschreibung').fill('Vom Mond.');
   await page.getByRole('link', { name: 'Später prüfen' }).click();
   const drafts = page.getByRole('region', { name: 'Offene Entwürfe' });
   await expect(drafts).toContainText('bereit zum Prüfen');
   await expectUsable(page);
   await drafts.getByRole('link').click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Mondeier');
+  await expect(page.getByLabel('Beschreibung')).toHaveValue('Vom Mond.');
+  await expect(questions).toHaveCount(1);
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(title(page)).toHaveText('Mondeier');
+  await expect(page.getByRole('list', { name: 'Zutaten und Zeiten zu Schritt 1' })).toHaveText('4 Eier');
   await page.goto('/');
   await expect(page.getByRole('link', { name: /Mondeier/ }).first()).toBeVisible();
   await expect(drafts).toHaveCount(0);

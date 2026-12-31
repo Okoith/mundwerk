@@ -2,7 +2,7 @@ import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const port = 3101;
-const whisperPort = 3102;
+const fakePort = 3102;
 
 export const admin = { name: 'Testchefin', password: 'testchefin-kocht', state: 'e2e/results/admin.json' };
 export const dataDir = 'e2e/results/data';
@@ -33,8 +33,8 @@ export default defineConfig({
   webServer: [
     {
       command: 'node e2e/fake-services.ts',
-      url: `http://127.0.0.1:${whisperPort}/health`,
-      env: { PORT: String(whisperPort) },
+      url: `http://127.0.0.1:${fakePort}/health`,
+      env: { PORT: String(fakePort) },
     },
     {
       command: 'npm run build && npm start',
@@ -43,9 +43,12 @@ export default defineConfig({
         PORT: String(port),
         DATA_DIR: dataDir,
         PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
-        WHISPER_URL: `http://127.0.0.1:${whisperPort}`,
+        WHISPER_URL: `http://127.0.0.1:${fakePort}`,
         // Whatever is set on this computer must not cost anything here.
         ELEVENLABS_API_KEY: '',
+        ANTHROPIC_API_KEY: 'not-a-real-key',
+        ANTHROPIC_MODEL: 'claude-sonnet-5-6',
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${fakePort}`,
       },
     },
   ],

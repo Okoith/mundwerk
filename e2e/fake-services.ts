@@ -1,13 +1,64 @@
-// Stands in for Whisper. Everything it "hears" is invented.
+// Stands in for Whisper and for the paid API of Claude. Everything here is invented.
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { readRequest, sendAnswer } from '../server/test/claude-helpers.ts';
 
 const said =
-  'Also, heute gibt es Mondeier. Du nimmst vier Eier und schlägst sie in die Pfanne. Dann streust du Schnittlauch drüber, wie viel du magst.';
+  'Also, heute gibt es Mondeier. Du nimmst vier Eier und schlägst sie in die Pfanne. Dann streust du Cheyenne-Pfeffer und Schnittlauch drüber.';
+
+const heard = {
+  title: 'Mondeier',
+  titleWasSaid: true,
+  description: null,
+  minutes: null,
+  portions: null,
+  tags: ['Schnell'],
+  ingredients: [
+    { name: 'Eier', amount: 4, unit: 'Stück', quote: 'vier Eier' },
+    { name: 'Cayennepfeffer', amount: null, unit: 'g', quote: null },
+    { name: 'Schnittlauch', amount: null, unit: 'g', quote: null },
+  ],
+  steps: [
+    { text: 'Die Eier in die Pfanne schlagen.', quote: 'Du nimmst vier Eier und schlägst sie in die Pfanne.', ingredients: [{ index: 0, share: 1 }] },
+    {
+      text: 'Cayennepfeffer und Schnittlauch darüberstreuen.',
+      quote: 'Dann streust du Cheyenne-Pfeffer und Schnittlauch drüber.',
+      ingredients: [{ index: 1, share: 1 }, { index: 2, share: 1 }],
+    },
+  ],
+  corrections: [{ heard: 'Cheyenne-Pfeffer', understood: 'Cayennepfeffer' }],
+  questions: [],
+};
+
+interface Written {
+  title: string;
+  description: string;
+  ingredients: { name: string; amount: number | null; unit: string }[];
+  steps: { text: string }[];
+}
+
+/** Capitals and full stops, just enough to see that something has changed. */
+function tidy({ title, description, ingredients, steps }: Written) {
+  const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  return {
+    title: title ? null : 'Ohne Namen',
+    description,
+    minutes: null,
+    ingredients: ingredients.map((ingredient, from) => ({ ...ingredient, name: capital(ingredient.name), from, quote: null })),
+    steps: steps.map(({ text }, from) => ({ from: [from], text: text && `${capital(text).replace(/\.$/, '')}.`, ingredients: [{ index: 0, share: null }] })),
+  };
+}
 
 http
   .createServer(async (req, res) => {
     if (req.url === '/health') return res.end(JSON.stringify({ status: 'ok', loaded: false, busy: false }));
+    if (req.url?.startsWith('/v1/messages')) {
+      const { messages } = await readRequest(req);
+      const content = JSON.parse(messages[0]!.content) as Written & { transcript?: string };
+      // The words of a test decide what happens, so that tests do not get in each other's way.
+      if (JSON.stringify(content).includes('überlastet')) return sendAnswer(res, { status: 400, type: 'invalid_request_error' });
+      return sendAnswer(res, { data: content.transcript === undefined ? tidy(content) : heard, until: sleep(Number(process.env.PAUSE ?? 1200)) });
+    }
     let size = 0;
     for await (const chunk of req) size += (chunk as Buffer).length;
     const send = (event: object) => res.write(`${JSON.stringify(event)}\n`);

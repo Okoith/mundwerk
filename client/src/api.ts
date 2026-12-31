@@ -24,6 +24,8 @@ export interface Session {
   name: string;
   isAdmin: boolean;
   mustChangePassword: boolean;
+  /** Whether the server can tidy up recipes at all. */
+  canTidy: boolean;
 }
 
 export type UserStatus = 'active' | 'locked' | 'waiting';

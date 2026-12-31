@@ -20,6 +20,7 @@ import { RecipePage } from './pages/RecipePage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { SpeechPage } from './pages/SpeechPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
+import { UsagePage } from './pages/UsagePage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
 import { usePageMemory } from './history.ts';
@@ -93,6 +94,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
                   <>
                     <Route path="/verwaltung" element={<AdminPage />} />
                     <Route path="/verwaltung/spracherkennung" element={<SpeechPage />} />
+                    <Route path="/verwaltung/ki-verbrauch" element={<UsagePage />} />
                     <Route path="/verwaltung/papierkorb" element={<TrashPage />} />
                     <Route path="/verwaltung/benutzer" element={<UsersPage />} />
                     <Route path="/verwaltung/benutzer/neu" element={<NewUserPage />} />

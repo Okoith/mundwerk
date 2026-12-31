@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatAmount, scale } from '../../../shared/amounts.ts';
 import type { Recipe } from '../../../shared/recipe.ts';
-import { type StepDetails, type Vocabulary, createVocabulary, readSteps } from '../../../shared/step-details.ts';
+import { type StepDetails, type Vocabulary, createVocabulary, describeSteps } from '../../../shared/step-details.ts';
 import { loadIngredientList } from '../ingredientList.ts';
 import { ClockIcon } from './icons.tsx';
 
@@ -24,7 +24,7 @@ export function useStepDetails({ ingredients, steps }: Recipe): StepDetails[] {
       left = true;
     };
   }, [words]);
-  return useMemo(() => readSteps(ingredients, steps, words), [ingredients, steps, words]);
+  return useMemo(() => describeSteps(ingredients, steps, words), [ingredients, steps, words]);
 }
 
 interface StepExtrasProps {
@@ -40,13 +40,13 @@ export function StepExtras({ label, details: { ingredients, durations }, recipe,
   const look = 'flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[15px] leading-snug';
   return (
     <ul aria-label={label} className="mt-2.5 flex flex-wrap gap-1.5">
-      {ingredients.map(({ index, showAmount }) => {
+      {ingredients.map(({ index, showAmount, share }) => {
         const ingredient = recipe.ingredients[index]!;
         const hasAmount = showAmount && ingredient.amount !== null;
         return (
           <li key={index} className={`${look} bg-creme`}>
             <span className="min-w-0 wrap-anywhere hyphens-auto">
-              {hasAmount && <b className="font-extrabold">{formatAmount(scale(ingredient, recipe.basePortions, portions))} </b>}
+              {hasAmount && <b className="font-extrabold">{formatAmount(scale(ingredient, recipe.basePortions, portions, share))} </b>}
               {ingredient.name}
             </span>
           </li>
