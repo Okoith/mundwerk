@@ -1,7 +1,8 @@
 // Stands in for Whisper and for the paid API of Claude. Everything here is invented.
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { readRequest, sendAnswer } from '../server/test/claude-helpers.ts';
+import sharp from 'sharp';
+import { PAGE, pageRecipe, readRequest, sendAnswer } from '../server/test/claude-helpers.ts';
 import { ANSWERS } from '../server/test/picture-answers.ts';
 
 const said =
@@ -50,15 +51,26 @@ function tidy({ title, description, ingredients, steps }: Written) {
   };
 }
 
+/** The colour of the first photo decides: blue has two recipes, green none, everything else one. */
+async function read(photo: string | undefined, { wanted }: { wanted?: string }) {
+  if (!photo) return pageRecipe({ title: wanted });
+  const { channels } = await sharp(Buffer.from(photo, 'base64')).stats();
+  const [red, green, blue] = channels.map(({ mean }) => mean) as [number, number, number];
+  if (blue > red + 60) return { pages: [`${PAGE}\n\nSternsuppe`], recipes: ['Mondfladen', 'Sternsuppe'] };
+  if (green > red + 60) return { pages: ['Einkaufen: Batterien'], recipes: [] };
+  return pageRecipe();
+}
+
 http
   .createServer(async (req, res) => {
     if (req.url === '/health') return res.end(JSON.stringify({ status: 'ok', loaded: false, busy: false }));
     if (req.url?.startsWith('/v1/messages')) {
-      const { messages, system } = await readRequest(req);
-      const content = JSON.parse(messages[0]!.content) as Written & { transcript?: string };
+      const { messages, system, images } = await readRequest(req);
+      const content = JSON.parse(messages[0]!.content) as Written & { transcript?: string; wanted?: string };
       // The words of a test decide what happens, so that tests do not get in each other's way.
       if (JSON.stringify(content).includes('überlastet')) return sendAnswer(res, { status: 400, type: 'invalid_request_error' });
       const until = sleep(Number(process.env.PAUSE ?? 1200));
+      if (system.includes('Rezeptseite')) return sendAnswer(res, { data: await read(images[0]?.data, content), until });
       if (system.includes('Bausteine')) return sendAnswer(res, { data: Object.entries(ANSWERS).find(([name]) => content.title.includes(name))?.[1] ?? ANSWERS['Pizza Margherita'], until });
       return sendAnswer(res, { data: content.transcript === undefined ? tidy(content) : heard, until });
     }

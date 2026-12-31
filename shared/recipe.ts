@@ -72,6 +72,8 @@ export interface Recipe extends RecipeSummary, RecipeContent {
   /** Only for those who may do something about it. */
   illustration: { canPaint: boolean; error: string | null } | null;
   isFavorite: boolean;
+  /** Photos of the page it was read from, if someone kept them. Below /api/recipes/<id>/originals. */
+  originals: string[];
 }
 
 export interface TrashedRecipe extends RecipeSummary {

@@ -105,7 +105,7 @@ nennt es die vorhandenen und ändert nichts.
 
 Beide stehen in `/opt/mundwerk/.env`, je eine Zeile, ohne Anführungszeichen:
 
-- `ANTHROPIC_API_KEY`: Claude macht aus Erzähltem ein Rezept und räumt im Editor auf. Fehlt er,
+- `ANTHROPIC_API_KEY`: Claude macht aus Erzähltem und Fotografiertem ein Rezept und räumt im Editor auf. Fehlt er,
   läuft die App normal, Aufnahmen kommen dann als reiner Text in den Editor.
 - `ANTHROPIC_MODEL`: nur nötig, wenn es nicht `claude-sonnet-5-6` sein soll.
 - `ELEVENLABS_API_KEY`: nur nötig, wenn in der Verwaltung ElevenLabs statt Whisper gewählt werden soll.
@@ -146,6 +146,43 @@ rm /opt/mundwerk/data/bilder-probe.png /opt/mundwerk/data/bilder-probe.json
 ```
 
 Sieht das gut aus, den Schalter unter „Verwaltung", „Bilder" einschalten.
+
+**Rezept aus Foto** hat auch eine eigene Probe. Sie liest 1 bis 5 Fotos von **einem** Rezept aus einem
+Ordner, in der Reihenfolge der Dateinamen, und zeigt Abschrift, Rezept, Rückfragen, Token, Kosten und
+Dauer. Sie speichert kein Rezept und lässt die Fotos, wie sie sind. JPEG, PNG und WebP gehen. Auf dem
+Server einen Ordner anlegen:
+
+```bash
+mkdir -p /opt/mundwerk/data/probe-fotos
+```
+
+Auf dem eigenen PC, in dem Ordner mit den Fotos. `SERVER` ersetzen:
+
+```bash
+scp seite1.jpg seite2.jpg "SERVER:/opt/mundwerk/data/probe-fotos/"
+```
+
+Wieder auf dem Server. Die App läuft mit einem eigenen Benutzer und muss die Fotos lesen dürfen:
+
+```bash
+chmod -R a+rX /opt/mundwerk/data/probe-fotos
+```
+
+```bash
+cd /opt/mundwerk && docker compose exec app node server/src/probe-photos.ts /data/probe-fotos
+```
+
+Stehen mehrere Rezepte auf den Fotos, den Namen dahinter schreiben. Das sind dann zwei Aufrufe:
+
+```bash
+cd /opt/mundwerk && docker compose exec app node server/src/probe-photos.ts /data/probe-fotos "Name des Rezepts"
+```
+
+Danach den Ordner löschen. Er liegt nicht im Backup:
+
+```bash
+rm -r /opt/mundwerk/data/probe-fotos
+```
 
 Die Obergrenzen (8 $ im Monat, 20 Aufrufe je Person und Tag) ändert man in der Verwaltung. Preise:
 https://platform.claude.com/docs/en/about-claude/pricing, in der App stehen sie in
@@ -302,8 +339,10 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://mundwerk.okoith
 
 ## Backup
 
-Gesichert werden Datenbank und Bilder, aber keine Aufnahmen. Die liegen in
-`/opt/mundwerk/data/recordings`, bis das Rezept gespeichert oder verworfen ist, höchstens 30 Tage. Es klappt mit laufender und mit gestoppter App,
+Gesichert werden Datenbank und Bilder, aber keine Aufnahmen und keine
+Fotos von Entwürfen. Die liegen in `/opt/mundwerk/data/recordings` und `/opt/mundwerk/data/draft-photos`,
+bis das Rezept gespeichert oder verworfen ist, höchstens 30 Tage. Originale, die jemand am Rezept
+aufhebt, liegen bei den Bildern und sind im Backup. Es klappt mit laufender und mit gestoppter App,
 nur Docker muss laufen und das Image muss gebaut sein. Backups, die älter als 14 Tage
 sind, löscht das Skript erst, wenn das neue fertig und geprüft ist.
 

@@ -4,7 +4,7 @@ import { InputError, LIMITS, type Ingredient, type RecipeContent, type StepIngre
 import type { Answer, Claude, Request } from './claude.ts';
 import { StageError } from './errors.ts';
 import type { Purpose } from './usage.ts';
-import { RECORDING_SCHEMA, TIDY_SCHEMA, recordingPrompt, tidyPrompt } from './recipe-prompts.ts';
+import { PHOTO_SCHEMA, PHOTO_TEXT_SCHEMA, RECORDING_SCHEMA, TIDY_SCHEMA, UNREADABLE, photoPrompt, recordingPrompt, tidyPrompt } from './recipe-prompts.ts';
 
 /*
  * Turns text into a recipe. Claude proposes, this file decides what of it may stay: amounts
@@ -14,6 +14,12 @@ import { RECORDING_SCHEMA, TIDY_SCHEMA, recordingPrompt, tidyPrompt } from './re
 const DEFAULT_PORTIONS = 4;
 const MAX_OPEN_QUESTIONS = 3;
 const MAX_CORRECTIONS = 10;
+/** Recipes on the photos to choose from. */
+const MAX_CHOICES = 12;
+/** Places on the photo to look at again, of each kind. */
+const MAX_PLACES = 10;
+/** Pages have more text than a recording, and all of it is written down first. */
+const READING_TIME = 8 * 60_000;
 
 type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -43,13 +49,16 @@ const LONG_NUMBER = /(?<!\p{L})(?:\p{L}*(?:zehn|zig|ßig|hundert|tausend)\p{L}*|
 const wordsOf = (text: string) => text.normalize('NFC').toLowerCase().match(/\p{L}+/gu) ?? [];
 const hasNumberWord = (text: string) => LONG_NUMBER.test(text) || wordsOf(text).some((word) => NUMBER_WORDS.some(([pattern]) => pattern.test(word)));
 
+/** Every number in a text, also those written as a word. */
+const valuesIn = (text: string) => [
+  ...numbersIn(text),
+  ...wordsOf(text).flatMap((word) => NUMBER_WORDS.filter(([pattern]) => pattern.test(word)).map(([, value]) => value)),
+];
+
 /** Whether an amount can be meant by the words it is said to come from. */
 function isSaid(amount: number, place: string): boolean {
   if (LONG_NUMBER.test(place)) return true;
-  const values = [
-    ...numbersIn(place),
-    ...wordsOf(place).flatMap((word) => NUMBER_WORDS.filter(([pattern]) => pattern.test(word)).map(([, value]) => value)),
-  ];
+  const values = valuesIn(place);
   // Kilograms and litres may be written as g and ml and the other way round.
   const factors = [1, 1000, 0.001, ...(/pfund/i.test(place) ? [500, 0.5] : [])];
   return values.some((value) => factors.map((factor) => value * factor).some((other) => Math.abs(other - amount) < 0.0005));
@@ -61,8 +70,8 @@ const VAGUE = /(?<!\p{L})(?:etwas|bisschen|bissel|wenig|nach (?:geschmack|belieb
 /** What a number in a text may stand for. "1 1/2" is one and a half, "1.500" may be both. */
 function numbersIn(text: string): Set<number> {
   const found = new Set<number>();
-  const rest = text.normalize('NFC').replace(/(?:(\d+)\s*)?(?:(\d)\s*[/⁄]\s*(\d)|([½¼¾]))/g, (_all, whole, top, bottom, sign) => {
-    const part = sign ? { '½': 0.5, '¼': 0.25, '¾': 0.75 }[sign as '½']! : Number(top) / Number(bottom);
+  const rest = text.normalize('NFC').replace(/(?:(\d+)\s*)?(?:(\d)\s*[/⁄]\s*(\d)|([½¼¾⅓⅔⅛]))/g, (_all, whole, top, bottom, sign) => {
+    const part = sign ? { '½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3, '⅛': 0.125 }[sign as '½']! : Number(top) / Number(bottom);
     found.add(Number((Number(whole ?? 0) + part).toFixed(3)));
     return ' ';
   });
@@ -111,8 +120,23 @@ function finish(recipe: RecipeContent): RecipeContent {
   }
 }
 
-/** Makes a recipe of what was heard. Exported for tests, like the other one. */
-export function readRecording(data: unknown, transcript: string): DraftResult {
+/** An amount in a measure that is not ours, with its number. Never converted, only asked about. */
+const FOREIGN =
+  /(?:[\d½¼¾⅓⅔⅛][\d.,/⁄½¼¾⅓⅔⅛\s–-]*|\p{L}+\s+)(?:fl\.?\s*)?(?:tassen?|becher|cups?|unzen?|ounces?|oz|pounds?|lbs?|pints?|pinten?|quarts?|gallon(?:s|en|e)?|sticks?)(?!\p{L})/giu;
+
+/** Whether something next to this place could not be read. "2[unleserlich] g" is not 2 g. */
+function isDoubtful(place: string, transcript: string): boolean {
+  const [words, gap] = [plain(place), plain(UNREADABLE).trim()];
+  return words.includes(gap) || plain(transcript).includes(` ${gap}${words}`) || plain(transcript).includes(`${words}${gap} `);
+}
+
+/** Makes a recipe of what was heard. Exported for tests, like the others. */
+export const readRecording = (data: unknown, transcript: string): DraftResult => readSource(data, transcript, false);
+
+/** Makes a recipe of what is written on photos, with a question about every place worth a second look. */
+export const readPhotoText = (data: unknown, transcript: string): DraftResult => readSource(data, transcript, true);
+
+function readSource(data: unknown, transcript: string, isPhoto: boolean): DraftResult {
   const answer = isFields(data) ? data : {};
   const said = (field: string): unknown => {
     const entry = answer[field];
@@ -120,13 +144,22 @@ export function readRecording(data: unknown, transcript: string): DraftResult {
   };
 
   const missing: string[] = [];
+  /** Ingredients that have a number on the photo which we do not take over. */
+  const unclear: { name: string; place: string }[] = [];
+  /** Two numbers on the photo, and only the smaller one fits into the recipe. */
+  const ranges: typeof unclear = [];
   const kept = listOf(answer.ingredients).map((entry): Ingredient | null => {
     const name = textOf(entry.name).slice(0, LIMITS.ingredientName).trim();
     if (!name) return null;
-    const amount = readAmount(entry, transcript);
     const place = textOf(entry.quote);
-    const isVague = VAGUE.test(place) && contains(transcript, place);
-    if (!amount && !isVague) missing.push(name);
+    const isThere = contains(transcript, place);
+    // Without the foreign measure: "1 Tasse (240 ml) Milch" still has its 240 ml.
+    const own = isPhoto ? place.replace(FOREIGN, ' ') : place;
+    const isTrusted = !isPhoto || (isThere && !isDoubtful(place, transcript) && isSaid(Number(entry.amount), own));
+    const amount = isTrusted ? readAmount(entry, transcript) : null;
+    if (!amount && isPhoto && isThere && (valuesIn(place).length > 0 || isDoubtful(place, transcript))) unclear.push({ name, place });
+    else if (!amount && !(VAGUE.test(place) && isThere)) missing.push(name);
+    if (amount && isPhoto && RANGE.test(place)) ranges.push({ name, place });
     return { name, ...(amount ?? { amount: null, unit: 'g' }) };
   });
   const rawSteps = listOf(answer.steps);
@@ -166,6 +199,7 @@ export function readRecording(data: unknown, transcript: string): DraftResult {
     seen.add(key);
     return [{ kind: 'misheard', heard, understood }];
   });
+  const places = isPhoto ? [...describeUnclear(unclear), ...describeRanges(ranges), ...describeUnreadable(transcript, unclear), ...describeSteps(steps, transcript)] : [];
   const open = (Array.isArray(answer.questions) ? answer.questions : []).map(textOf).filter((text) => text && text.length <= 300);
   return {
     recipe,
@@ -175,9 +209,65 @@ export function readRecording(data: unknown, transcript: string): DraftResult {
       ...(portions === null ? [{ kind: 'portions' } as const] : []),
       ...(missing.length > 0 ? [{ kind: 'amounts', names: missing } as const] : []),
       ...corrections.slice(0, MAX_CORRECTIONS),
-      ...open.slice(0, MAX_OPEN_QUESTIONS).map((text) => ({ kind: 'open', text }) as const),
+      ...[...places, ...open.slice(0, MAX_OPEN_QUESTIONS)].map((text) => ({ kind: 'open', text }) as const),
     ],
   };
+}
+
+const shorten = (text: string) => (text.length > 160 ? `${text.slice(0, 160).trim()} …` : text).replace(/\s+/g, ' ');
+
+const describeUnclear = (unclear: { name: string; place: string }[]) =>
+  unclear.slice(0, MAX_PLACES).map(({ name, place }) => `Bei „${name}“ haben wir keine Menge eingetragen. Auf dem Foto steht „${shorten(place)}“. Trag ein, was gemeint ist.`);
+
+const RANGE = /\d\s*(?:-|–|bis)\s*\d/i;
+
+const describeRanges = (ranges: { name: string; place: string }[]) =>
+  ranges.slice(0, MAX_PLACES).map(({ name, place }) => `Bei „${name}“ steht auf dem Foto „${shorten(place)}“. Eingetragen ist die kleinere Menge. Passt das?`);
+
+/** Lines with a gap that no question about an amount shows already. */
+const describeUnreadable = (transcript: string, unclear: { place: string }[]) =>
+  transcript
+    .split('\n')
+    .filter((line) => line.includes(UNREADABLE) && !unclear.some(({ place }) => contains(line, place)))
+    .slice(0, MAX_PLACES)
+    .map((line) => {
+      // The place itself and not the beginning of a long paragraph.
+      const start = Math.max(0, line.indexOf(UNREADABLE) - 80);
+      return `Hier war etwas nicht zu lesen: „${start > 0 ? '… ' : ''}${shorten(line.slice(start))}“. Sieh auf dem Foto nach.`;
+    });
+
+const TIMES = /\d+(?:[.,]\d+)?(?:\s*(?:-|–|bis)\s*\d+(?:[.,]\d+)?)?\s*(?:°\s*[CF]?|grad|min(?:uten?|\.)?|std\.?|stunden?|sek(?:unden?|\.)?|h)(?!\p{L})/giu;
+
+/** Steps may be put differently, but their numbers have to stay. */
+function describeSteps(steps: { text: string; quote: string | null }[], transcript: string): string[] {
+  // An hour may have become sixty minutes.
+  const withHours = (text: string) => valuesIn(text).flatMap((value) => [value, value * 60, value / 60]);
+  const isIn = (values: number[], value: number) => values.some((other) => Math.abs(other - value) < 0.0005);
+  const written = withHours(transcript);
+  return steps
+    .flatMap(({ text, quote }, index) => {
+      const own = withHours(text);
+      const added = [...numbersIn(text)].filter((value) => !isIn(written, value)).map((value) => String(value).replace('.', ','));
+      const lost = [...(quote ?? '').matchAll(TIMES)].map(([place]) => place).filter((place) => [...numbersIn(place)].some((value) => !isIn(own, value)));
+      return [
+        ...added.map((value) => `In Schritt ${index + 1} steht „${value}“. In der Abschrift vom Foto kommt das nicht vor. Vergleich die Stelle.`),
+        ...lost.map((place) => `Auf dem Foto steht „${place.trim()}“, in Schritt ${index + 1} fehlt das. Vergleich die Stelle.`),
+      ];
+    })
+    .slice(0, MAX_PLACES);
+}
+
+/** What was on the photos: a recipe, or several and someone has to say which one is meant. */
+export type Reading = { transcript: string; choices: string[]; result: null } | { transcript: string; choices: []; result: DraftResult };
+
+export function readPhotos(data: unknown): Reading {
+  const answer = isFields(data) ? data : {};
+  const strings = (value: unknown) => (Array.isArray(value) ? value.map(textOf).filter(Boolean) : []);
+  const transcript = strings(answer.pages).join('\n\n');
+  const choices = [...new Set(strings(answer.recipes).map((name) => name.replace(/\s+/g, ' ').slice(0, LIMITS.title).trim()))];
+  if (!transcript || choices.length === 0) throw new StageError('tidy_no_recipe');
+  if (choices.length > 1) return { transcript, choices: choices.slice(0, MAX_CHOICES), result: null };
+  return { transcript, choices: [], result: readPhotoText(answer, transcript) };
 }
 
 /** Refuses a proposal that would change what a person has entered. */
@@ -277,8 +367,7 @@ export class RecipeWriter {
   }
 
   fromTranscript(transcript: string, userId: string | null, signal?: AbortSignal, purpose: Purpose = 'recording'): Promise<Written<DraftResult>> {
-    const known = this.#tags();
-    const categories = [...known, ...SUGGESTED_TAGS.filter((tag) => !known.some((other) => textKey(other) === textKey(tag)))];
+    const categories = this.#categories();
     const request: Request = {
       userId,
       purpose,
@@ -290,6 +379,42 @@ export class RecipeWriter {
       maxTokens: tokensFor(transcript),
     };
     return this.#write(request, (data) => readRecording(data, transcript));
+  }
+
+  /** One call for all photos of a recipe. They come as WebP, see convert-photo.ts. */
+  fromPhotos(images: Buffer[], userId: string | null, signal?: AbortSignal, purpose: Purpose = 'photo'): Promise<Written<Reading>> {
+    const request: Request = {
+      userId,
+      purpose,
+      signal,
+      system: photoPrompt(this.#names, false),
+      images,
+      content: JSON.stringify({ categories: this.#categories(), photos: images.length }),
+      schema: PHOTO_SCHEMA,
+      maxTokens: Math.min(12_000 + 4000 * images.length, 32_000),
+      timeLimit: READING_TIME,
+    };
+    return this.#write(request, readPhotos);
+  }
+
+  /** After someone has said which recipe is meant. The photos are read already and not paid again. */
+  fromPhotoText(transcript: string, wanted: string, userId: string | null, signal?: AbortSignal, purpose: Purpose = 'photo'): Promise<Written<DraftResult>> {
+    const request: Request = {
+      userId,
+      purpose,
+      signal,
+      system: photoPrompt(this.#names, true),
+      content: JSON.stringify({ categories: this.#categories(), wanted, transcript }),
+      schema: PHOTO_TEXT_SCHEMA,
+      maxTokens: tokensFor(transcript),
+    };
+    return this.#write(request, (data) => readPhotoText(data, transcript));
+  }
+
+  /** Those in use, and the ones from the design. */
+  #categories(): string[] {
+    const known = this.#tags();
+    return [...known, ...SUGGESTED_TAGS.filter((tag) => !known.some((other) => textKey(other) === textKey(tag)))];
   }
 
   tidy(input: RecipeContent, userId: string | null, signal?: AbortSignal, purpose: Purpose = 'tidy'): Promise<Written<RecipeContent>> {

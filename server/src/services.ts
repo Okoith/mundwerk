@@ -5,6 +5,7 @@ import { readIngredients } from './config.ts';
 import { Drafts } from './drafts.ts';
 import { Illustrations } from './illustrations.ts';
 import { Images } from './images.ts';
+import { Originals } from './originals.ts';
 import { Painter } from './painter.ts';
 import { Queue } from './queue.ts';
 import { RecipeWriter } from './recipe-writer.ts';
@@ -37,7 +38,8 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
   const recipes = new Recipes(db, now);
   const api = new Claude({ ...claude, usage });
   const writer = new RecipeWriter(api, ingredientNames, () => recipes.tags());
-  const drafts = new Drafts(db, dataDir, settings, now);
+  const originals = new Originals(db, dataDir, recipes, now);
+  const drafts = new Drafts(db, dataDir, settings, originals, now);
   const queue = new Queue({ drafts, settings, transcribers, wordList, writer, ...rest });
   const tidyJobs = new TidyJobs(db, writer, now);
   const illustrations = new Illustrations({
@@ -55,6 +57,7 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     usage,
     writer,
     drafts,
+    originals,
     queue,
     tidyJobs,
     illustrations,

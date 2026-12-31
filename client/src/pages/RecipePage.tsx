@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { formatAmount, scale } from '../../../shared/amounts.ts';
 import type { Recipe } from '../../../shared/recipe.ts';
+import { OriginalPhotos } from '../components/OriginalPhotos.tsx';
 import { FavoriteButton } from '../components/FavoriteButton.tsx';
 import { BackIcon } from '../components/icons.tsx';
 import { LoadState } from '../components/LoadState.tsx';
@@ -135,6 +136,7 @@ function RecipeView({ recipe, onChange }: { recipe: Recipe; onChange(recipe: Rec
           )}
 
           <SharePdf key={portions} recipe={recipe} portions={portions} />
+          <OriginalPhotos recipe={recipe} onChange={onChange} />
           {recipe.canEdit && (
             <Link
               to={`/rezepte/${recipe.id}/bearbeiten`}

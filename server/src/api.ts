@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import express, { type RequestHandler, type Response, Router } from 'express';
+import express, { type NextFunction, type RequestHandler, type Response, Router } from 'express';
 import { pdfFileName } from '../../shared/pdf.ts';
 import { InputError, isId, parseRecipe, readTagName, textKey } from '../../shared/recipe.ts';
 import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT, type PaintingState } from '../../shared/usage.ts';
@@ -16,8 +16,8 @@ import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
 import { createPdf, describeRecipe, readPortions } from './recipe-pdf.ts';
+import { draftPhotosPath, originalsPath } from './paths.ts';
 import { Recipes } from './recipes.ts';
-import type { Illustrations } from './illustrations.ts';
 import type { ShoppingLists } from './shopping.ts';
 import type { Services } from './services.ts';
 import { Sessions } from './sessions.ts';
@@ -172,8 +172,8 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     next();
   });
 
-  api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations, dataDir));
-  api.use('/drafts', createDraftApi(services.drafts));
+  api.use('/recipes', createRecipeApi(recipes, services, dataDir));
+  api.use('/drafts', createDraftApi(services.drafts, dataDir));
   api.use('/tidy', createTidyApi(services.tidyJobs));
   api.use('/shopping', createShoppingApi(services.shopping));
 
@@ -249,7 +249,16 @@ function createShoppingApi(shopping: ShoppingLists): Router {
   return router;
 }
 
-function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations, dataDir: string): Router {
+/** Photos of a page. Not for keeping on the phone: the right to see them can end. */
+function sendPage(res: Response, file: string, root: string, next: NextFunction): void {
+  res.sendFile(file, { root, cacheControl: false, headers: { 'Cache-Control': 'private, no-cache' } }, (error) => {
+    // Cut off by the phone while sending needs no answer.
+    if (!error || res.headersSent) return;
+    next((error as { status?: number }).status === 404 ? new HttpError(404, 'Dieses Foto gibt es nicht mehr.') : error);
+  });
+}
+
+function createRecipeApi(recipes: Recipes, { drafts, illustrations, originals }: Services, dataDir: string): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -272,7 +281,7 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illust
   // Creates and changes. A repeated request has the same effect as a single one.
   router.put('/:id', (req, res) => {
     const { id } = req.params;
-    const { baseVersion = null, recipe } = req.body as { baseVersion?: unknown; recipe?: unknown };
+    const { baseVersion = null, recipe, keepOriginal } = req.body as { baseVersion?: unknown; recipe?: unknown; keepOriginal?: unknown };
     if (!isId(id) || (baseVersion !== null && typeof baseVersion !== 'string')) {
       throw new HttpError(400, 'Das Rezept kam unvollständig an. Versuch es noch einmal.');
     }
@@ -295,9 +304,9 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illust
     }
     try {
       const user = currentUser(res);
-      recipes.save(id, baseVersion, parseRecipe(recipe), user);
-      // A recipe that was told has the id of its draft.
-      drafts.saved(id, user);
+      const content = parseRecipe(recipe);
+      // A recipe that was told or photographed has the id of its draft.
+      drafts.save(id, keepOriginal, user, () => recipes.save(id, baseVersion, content, user));
       illustrations.wake();
       res.json(recipes.get(id, user));
     } catch (error) {
@@ -309,6 +318,15 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illust
   router.delete('/:id', (req, res) => {
     recipes.remove(req.params.id, currentUser(res));
     res.status(204).end();
+  });
+
+  router.get('/:id/originals/:photo', (req, res, next) => {
+    sendPage(res, originals.find(req.params.id, req.params.photo, currentUser(res)), originalsPath(dataDir), next);
+  });
+
+  router.delete('/:id/originals', (req, res) => {
+    originals.remove(req.params.id, currentUser(res));
+    res.json(recipes.get(req.params.id, currentUser(res)));
   });
 
   router.post('/:id/illustration', (req, res) => {
@@ -324,7 +342,7 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illust
   return router;
 }
 
-function createDraftApi(drafts: Drafts): Router {
+function createDraftApi(drafts: Drafts, dataDir: string): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -342,6 +360,28 @@ function createDraftApi(drafts: Drafts): Router {
     const seconds = Number(req.query.seconds);
     const added = await drafts.add(req, id, seconds > 0 && seconds < 24 * 60 * 60 ? seconds : null, currentUser(res));
     if (added) res.status(201).json(added);
+  });
+
+  // One photo of a page. Sending it twice has the same effect as once.
+  router.post('/:id/photos/:photo', async (req, res) => {
+    const { id, photo } = req.params;
+    if (!isId(id) || !isId(photo)) throw new HttpError(400, 'Das Foto kam unvollständig an. Versuch es noch einmal.');
+    const added = await drafts.addPhoto(req, id, photo, currentUser(res));
+    if (added) res.status(201).json(added);
+  });
+
+  // All photos are there. The body says which ones count and in which order.
+  router.post('/:id/photos', (req, res) => {
+    res.status(202).json(drafts.beginPhotos(req.params.id, req.body.photos, currentUser(res)));
+  });
+
+  router.get('/:id/photos/:photo', (req, res, next) => {
+    sendPage(res, drafts.findPhoto(req.params.id, req.params.photo, currentUser(res)), draftPhotosPath(dataDir), next);
+  });
+
+  router.post('/:id/choice', (req, res) => {
+    drafts.choose(req.params.id, req.body.recipe, currentUser(res));
+    res.json(drafts.get(req.params.id, currentUser(res)));
   });
 
   router.post('/:id/retry', (req, res) => {

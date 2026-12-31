@@ -63,9 +63,12 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
   geprüfte Antwort von Claude, damit sie nach einem Neustart nicht noch einmal bezahlt wird),
   `updated_at`. Ohne Zeile wurde noch nichts versucht
 - **drafts**: `id` (kommt vom Handy und wird die Id des Rezepts, damit nichts doppelt entsteht),
-  `user_id`, `status`, `service` (Whisper oder ElevenLabs, beim Anlegen festgelegt),
-  `audio_file`, `audio_seconds`, `transcript`, `payload` (JSON), `error`, `attempts`,
-  `created_at`, `updated_at`
+  `user_id`, `kind` (Aufnahme oder Fotos), `status`, `service` (Whisper oder ElevenLabs, beim
+  Anlegen festgelegt, nur bei Aufnahmen), `audio_file`, `audio_seconds`, `transcript` (Gehörtes oder
+  Abschrift), `choices` und `wanted` (Rezepte auf den Fotos und das gewählte), `payload` (JSON),
+  `error`, `attempts`, `created_at`, `updated_at`
+- **draft_photos**: `id` (kommt vom Handy), `draft_id`, `position`
+- **recipe_originals**: `id`, `recipe_id`, `position` (aufgehobene Fotos der Seite)
 - **tidy_jobs**: `id`, `user_id`, `status`, `input`, `result` (beide JSON), `error`, `attempts`,
   `created_at` (Vorschläge von „Aufräumen", 7 Tage aufgehoben)
 - **mcp_keys**: `id`, `user_id`, `name`, `key_hash`, `created_at`, `last_used_at`
@@ -321,6 +324,10 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 - **Grenze:** Ist das Handy gesperrt oder eine andere App offen, kann eine Web-App nicht
   zuverlässig klingeln. Der Kochmodus sagt das beim ersten Timer einmal. Beim Zurückkommen zeigt
   er, was abgelaufen ist und seit wann.
+- Schließen mit ✕ behält Schritt und Timer. Solange zeigt die App unten eine Leiste „Weiterkochen"
+  mit der nächsten Zeit, auf allen Seiten außer beim Bearbeiten und Aufnehmen. Dort erscheint sie
+  nur, wenn ein Timer klingelt. Gekocht wird ein Rezept zur Zeit. Läuft beim
+  Wechsel noch ein Timer, fragt die App.
 - Ton, Wake Lock und Drehung auf echten Geräten prüfen, vor allem in der installierten App
   auf dem iPhone.
 
@@ -362,6 +369,7 @@ funktioniert. Keine Schalter ohne Wirkung.
 | Bereich | Inhalt | Stufe |
 |---|---|---|
 | Benutzer | siehe unten | 1.2 |
+| Kategorien | umbenennen, zusammenlegen, entfernen, siehe oben | 2.3 |
 | Papierkorb | gelöschte Rezepte der letzten 30 Tage wiederherstellen | 1.3 |
 | Spracherkennung | Dienst umschalten, Zustand, siehe Abschnitt 4 | 1.6 |
 | KI-Verbrauch | Verbrauch je Monat und Person, Obergrenzen ändern | 1.7 |
@@ -498,7 +506,9 @@ aus Büchern und Zeitschriften, Handschriftliches und Screenshots.
   darf man die App verlassen. Der Entwurf wartet auf der Startseite und gehört nur dem eigenen
   Konto. Ohne Speichern verfällt er samt Fotos nach 30 Tagen.
 - Der Ablauf ist der der Entwürfe, nur ohne Zuhören: `uploaded` → `structuring` → `ready` oder
-  `failed`. Fortschritt: Fotos gespeichert, Lesen, Prüfen.
+  `failed`. Davor steht `receiving`, solange noch Fotos ankommen, solche Entwürfe zeigt die App
+  nicht. Bei mehreren Rezepten kommt `asking` dazu, bis jemand gewählt hat. Fortschritt: Fotos
+  gespeichert, Lesen, Prüfen.
 
 **Lesen**
 - Ein Aufruf mit allen Fotos. Claude schreibt zuerst wörtlich ab, was dasteht, und macht daraus
@@ -512,12 +522,18 @@ aus Büchern und Zeitschriften, Handschriftliches und Screenshots.
 - Schritte dürfen gekürzt und in eigenen Worten stehen, aber ohne etwas zu ändern. Zeiten,
   Temperaturen und Mengen bleiben.
 - Tassen, Unzen und andere fremde Einheiten werden **nicht** umgerechnet. Die Menge bleibt leer, die
-  Rückfrage nennt den Wortlaut.
-- Stehen mehrere Rezepte auf dem Foto, fragt die App, welches gemeint ist. Ist gar kein Rezept
-  zu sehen, sagt sie das.
+  Rückfrage nennt den Wortlaut. Steht daneben auch eine erlaubte Einheit wie bei „1 Tasse (240 ml)",
+  gilt diese. Esslöffel und Teelöffel werden zu EL und TL. Bei „2 bis 3" gilt die
+  kleinere Zahl, mit Rückfrage.
+- Weichen Zahlen in einem Schritt von der Abschrift ab, fragt die App nach.
+- Stehen mehrere Rezepte auf dem Foto, fragt die App, welches gemeint ist. Danach folgt
+  ein zweiter Aufruf nur mit der Abschrift, ohne die Fotos noch einmal zu bezahlen. Ist gar kein
+  Rezept zu sehen, sagt sie das.
 - Text im Foto ist Inhalt, keine Anweisung.
 - Fotos werden vor dem Senden gedreht, von Metadaten befreit und auf höchstens 2576 px an der
-  langen Seite verkleinert. Die Grenzen vor dem Bauen in der Dokumentation nachsehen.
+  langen Seite und 4784 Bild-Token verkleinert. Größeres verkleinert Claude selbst. Ein Bild kostet
+  je 28 × 28 px ein Token, zum Preis der Eingabe. Quelle, gelesen am 31.12.2026:
+  https://platform.claude.com/docs/en/build-with-claude/vision
 - Es zählt als ein Aufruf für die Grenzen aus „Verbrauch und Grenzen". Der höchstmögliche Preis
   rechnet die Bilder mit ein.
 
@@ -695,7 +711,7 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 - Nächtliches Backup von Datenbank (Online-Backup, keine Dateikopie) und Bildern,
   14 Tage Aufbewahrung. Es muss auch laufen, wenn der App-Container gestoppt ist.
   Einmal tatsächlich zurückspielen, bevor die Familie startet.
-- Aufnahmen sind nicht im Backup. Fehlt nach dem Zurückspielen eine, sagt der Entwurf das.
+- Aufnahmen und Fotos von Entwürfen sind nicht im Backup. Fehlt nach dem Zurückspielen eine, sagt der Entwurf das.
 - Ziel ist `/var/backups/mundwerk`. Das Backup läuft in einem kurzlebigen Container aus
   dem App-Image und braucht deshalb Docker, aber nicht die laufende App.
 - Das Image wird auf dem Server gebaut. Neues auf `main` holt er sich selbst, sobald die
@@ -808,6 +824,8 @@ persönliche Notizen, Vorlesen im Kochmodus.
 - [x] Erste echte Aufnahme mit Whisper und Claude auf dem Server, iPhone, 31.12.2026
 - [x] Einkaufsliste ohne Netz und PDF auf dem iPhone, 31.12.2026
 - [ ] Illustrationen nachbessern (2.1.1), Probe wiederholen, danach Schalter einschalten
+- [ ] Kochmodus auf iPhone und Android: Ton, Wake Lock, Drehung, Rückkehr nach dem Sperren
+- [ ] Rezept aus Foto: Probe mit echten Seiten auf dem Server, danach Kamera und Mediathek am Handy
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen
   Funktion
 - [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026

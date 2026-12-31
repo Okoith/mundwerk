@@ -57,7 +57,7 @@ const SHRUNK_WIDTH = 2400;
  * Most photos go up as they are. What the server would refuse is made smaller here, as
  * far as this browser can read it: photos over 15 MB, and HEIC on the iPhone.
  */
-async function prepare(photo: Blob): Promise<Blob> {
+export async function preparePhoto(photo: Blob): Promise<Blob> {
   const head = new TextDecoder('latin1').decode(await photo.slice(4, 8).arrayBuffer());
   if (photo.size <= MAX_PHOTO_SIZE && head !== 'ftyp') return photo;
   try {
@@ -79,7 +79,7 @@ async function prepare(photo: Blob): Promise<Blob> {
 
 /** Returns the id under which the server keeps the photo. */
 export async function uploadPhoto(photo: Blob, onProgress: (share: number) => void, signal: AbortSignal): Promise<string> {
-  const ready = await prepare(photo);
+  const ready = await preparePhoto(photo);
   const { id } = await upload<{ id: string }>('/images', ready, onProgress, signal);
   return id;
 }

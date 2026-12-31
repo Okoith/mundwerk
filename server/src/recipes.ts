@@ -350,6 +350,7 @@ export class Recipes {
       canEdit: mayEdit(user, row),
       illustration: mayEdit(user, row) ? describePicture(row) : null,
       isFavorite: this.#db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND recipe_id = ?').get(user.id, row.id) !== undefined,
+      originals: this.#db.prepare<[string], string>('SELECT id FROM recipe_originals WHERE recipe_id = ? ORDER BY position').pluck().all(row.id),
       ...this.#parts(row.id),
     };
   }

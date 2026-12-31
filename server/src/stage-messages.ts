@@ -1,3 +1,4 @@
+import type { DraftKind } from '../../shared/draft.ts';
 import type { StageError } from './errors.ts';
 
 type Code = StageError['code'];
@@ -38,6 +39,22 @@ const TIDYING: Record<Code, string> = {
   interrupted: 'Das wurde mehrmals unterbrochen. Versuch es noch einmal.',
 };
 
+const PHOTOS = 'Deine Fotos sind noch da.';
+
+/** What sounds different for photos of a recipe. */
+const READING: Record<Code, string> = {
+  recording_gone: 'Die Fotos gibt es nicht mehr, weil Mundwerk auf einen früheren Stand zurückgesetzt wurde. Verwirf den Entwurf und fotografier das Rezept noch einmal.',
+  tidy_month_limit: `Für diesen Monat ist das Geld für Claude aufgebraucht. ${PHOTOS} ${ADMIN}`,
+  tidy_day_limit: `Für heute hast du Claude oft genug gebraucht. ${PHOTOS} Morgen geht es wieder.`,
+  tidy_key_missing: `Das Lesen von Fotos ist auf dem Server nicht eingerichtet. ${PHOTOS} ${ADMIN}`,
+  tidy_unavailable: `Claude ist gerade überlastet oder nicht erreichbar. ${PHOTOS} Versuch es in ein paar Minuten noch einmal.`,
+  tidy_cut_off: `Die Verbindung zu Claude ist abgebrochen. ${PHOTOS} Versuch es noch einmal.`,
+  tidy_slow: `Claude hat zu lange gebraucht. ${PHOTOS} Versuch es noch einmal.`,
+  tidy_refused: 'Claude wollte diese Fotos nicht lesen. Verwirf den Entwurf und schreib das Rezept selbst auf.',
+  tidy_incomplete: 'Auf den Fotos steht zu viel auf einmal, Claude ist nicht fertig geworden. Verwirf den Entwurf und nimm weniger Fotos.',
+  tidy_no_recipe: 'Auf den Fotos war kein Rezept zu erkennen. Verwirf den Entwurf und mach neue Fotos, gerade von oben und mit gutem Licht.',
+};
+
 /** What sounds different for a picture. */
 const PAINTING: Record<Code, string> = {
   tidy_month_limit: `Für diesen Monat ist das Geld für Claude aufgebraucht. ${ADMIN}`,
@@ -59,7 +76,8 @@ const FOR_ADMINS: Record<Code, string> = {
   tidy_not_accepted: 'Anthropic hat die letzte Anfrage abgelehnt. Das passiert auch, wenn das eigene Ausgabenlimit in der Claude Console erreicht ist.',
 };
 
-export const describeFailure = (code: Code | null): string => LISTENING[code ?? ''] ?? TIDYING[code ?? ''] ?? UNKNOWN;
+export const describeFailure = (code: Code | null, kind: DraftKind = 'recording'): string =>
+  (kind === 'photos' && READING[code ?? '']) || (LISTENING[code ?? ''] ?? TIDYING[code ?? ''] ?? UNKNOWN);
 /** For the picture of a recipe. `forAdmins` explains why nothing is painted at the moment. */
 export function describePainting(code: Code | null, forAdmins = false): string {
   if (forAdmins && code === 'tidy_month_limit') return 'Drei Viertel des Geldes für diesen Monat sind verbraucht. Der Rest bleibt für Aufnahmen und Aufräumen. Im nächsten Monat geht es weiter.';

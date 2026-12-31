@@ -18,6 +18,7 @@ import { LoginPage } from './pages/LoginPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
+import { PhotographPage } from './pages/PhotographPage.tsx';
 import { PicturesPage } from './pages/PicturesPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
 import { RecordPage } from './pages/RecordPage.tsx';
@@ -68,7 +69,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
   useState(() => openCooking(userId));
   const isCooking = /^\/rezepte\/[^/]+\/kochen$/.test(pathname);
   // Recording and editor fill the screen and have their own buttons at the bottom.
-  const editing = /^\/(neu(\/schreiben)?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
+  const editing = /^\/(neu(\/(schreiben|fotos))?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
   if (isOffline && pathname !== '/einkauf' && !isCooking) return <OfflinePage hasList />;
   return (
     <ToastProvider>
@@ -82,6 +83,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
             <Routes>
               <Route path="/neu" element={<RecordPage />} />
               <Route path="/neu/schreiben" element={<NewRecipePage />} />
+              <Route path="/neu/fotos" element={<PhotographPage />} />
               <Route path="/entwurf/:id" element={<DraftPage />} />
               <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
             </Routes>

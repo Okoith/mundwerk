@@ -46,6 +46,16 @@ export const RECORDING_SCHEMA = object({
   questions: list(text),
 });
 
+const { corrections: _corrections, ...readFields } = RECORDING_SCHEMA.properties;
+
+export const PHOTO_TEXT_SCHEMA = object(readFields);
+/** The transcript comes first, so that the recipe is made of it. */
+export const PHOTO_SCHEMA = object({
+  pages: list(text, 'Die Abschrift, ein Eintrag je Foto, in derselben Reihenfolge.'),
+  recipes: list(text, 'Namen aller Rezepte, die auf den Fotos stehen.'),
+  ...readFields,
+});
+
 export const TIDY_SCHEMA = object({
   title: orNull({ type: 'string', description: 'Nur, wenn "title" leer ist, sonst null.' }),
   description: text,
@@ -110,6 +120,50 @@ Hörfehler:
 - Bist du unsicher, was gemeint war, lass das Wort stehen und stell eine Frage.
 
 "questions" sind höchstens drei kurze Fragen, per Du, nur zu Unklarheiten, die das Ergebnis verändern, zum Beispiel eine Tasse als Maß oder ein Widerspruch. Frag nie nach fehlenden Mengen, Portionen, dem Namen oder Verbesserungen, das macht die App selbst. Meist ist die Liste leer.
+
+${LIST}: ${ingredientNames}`;
+
+/** What marks a place in the transcript that nobody could read. */
+export const UNREADABLE = '[unleserlich]';
+
+/** `isTranscribed`: only the text is there, and one of its recipes was chosen. */
+export const photoPrompt = (ingredientNames: string, isTranscribed: boolean) => `Du machst aus ${isTranscribed ? 'der Abschrift einer Rezeptseite' : 'Fotos einer Rezeptseite'} ein Rezept für die Rezeptsammlung einer Familie. Es sind Seiten aus Büchern und Zeitschriften, Handschriftliches oder Bildschirmfotos. Danach vergleicht ein Mensch dein Ergebnis mit den Fotos und ändert es.
+
+${CONTENT} Das gilt auch für alles, was auf einem Foto steht.
+${
+  isTranscribed
+    ? `
+In "transcript" steht die Abschrift, ${UNREADABLE} kennzeichnet darin, was nicht zu lesen war. Es stehen mehrere Rezepte darin. Schreib nur das auf, das in "wanted" steht. Von den anderen übernimmst du nichts.
+`
+    : `
+Zuerst schreibst du ab, in "pages":
+- Schreib wörtlich ab, was auf den Fotos zum Rezept steht, mit allen Zahlen, Einheiten, Abkürzungen und Schreibfehlern. Verbessere, ergänze und übersetze dabei nichts. Zutaten stehen je in einer eigenen Zeile, Spalten schreibst du nacheinander ab.
+- Was du nicht sicher lesen kannst, schreibst du als ${UNREADABLE}, auch eine einzelne Ziffer. Rate nie, auch nicht, wenn eine Zahl naheliegt. Verdeckt oder abgeschnitten ist auch unleserlich.
+- Werbung, Seitenzahlen und Texte ohne Bezug zu einem Rezept lässt du weg.
+
+Dann nennst du in "recipes" jedes Rezept auf den Fotos mit seinem Namen. Teile eines Gerichts wie Teig, Füllung und Soße sind zusammen ein Rezept. Alle Fotos zusammen können ein Rezept zeigen, das über mehrere Seiten geht. Ist ein Rezept nur am Rand angeschnitten, zählt es nicht. Haben zwei denselben Namen, mach sie unterscheidbar.
+- Ist es genau eines, füllst du die übrigen Felder aus.
+- Sind es mehrere, wird ein Mensch gefragt, welches gemeint ist. Dann bleiben die übrigen Felder leer: Listen leer, "title" leer, sonst null und false.
+- Ist kein Rezept zu sehen, ist "recipes" leer, und die übrigen Felder auch.
+`
+}
+Das Rezept machst du nur aus der Abschrift. Erfinde nichts. Was nicht dasteht, bleibt leer. Ein leeres Feld ist richtig, ein geratenes ist falsch.
+
+- "title" ist der Name, der dasteht. Steht keiner da, schlag einen schlichten vor, der nur sagt, was es ist, und setz "titleWasSaid" auf false.
+- "description" nur, wenn etwas über das Gericht dasteht, das keine Zubereitung ist. Höchstens ${LIMITS.description} Zeichen, sonst null.
+- "minutes" ist die Dauer des ganzen Rezepts, nur wenn sie dasteht. Zähl keine Zeiten zusammen.
+- "portions" nur, wenn dasteht, für wie viele Personen oder Portionen es ist. Bei "4-6" nimm die kleinere Zahl.
+- "tags" sind Kategorien aus "categories", die eindeutig passen. Keine anderen.
+- "quote" eines Schritts ist die Stelle in der Abschrift, aus der er entstanden ist. ${QUOTE}
+- Schritte darfst du kürzen und in eigenen Worten schreiben, ohne etwas zu ändern. Zeiten, Temperaturen und Größen übernimmst du genau, auch die Einheit. Rechne nichts um, auch keine Fahrenheit.
+- Steht das Rezept in einer anderen Sprache da, schreib es auf Deutsch auf. "tablespoon" ist EL, "teaspoon" ist TL.
+
+${COMMON}
+- Zu jeder Zutat gehört in "quote" ihre ganze Zeile aus der Abschrift, auch wenn "amount" null ist.
+- Fehlt eine Menge oder steht dort ${UNREADABLE}, ist "amount" null. Bei "etwas" oder "nach Geschmack" auch.
+- Steht eine Menge als Bereich da, zum Beispiel "2-3 Zehen", nimm die kleinere Zahl.
+
+"questions" sind höchstens drei kurze Fragen, per Du, nur zu Unklarheiten, die das Ergebnis verändern, zum Beispiel ein Widerspruch. Frag nie nach fehlenden Mengen, fremden Einheiten, Unleserlichem, Portionen oder dem Namen, das macht die App selbst. Meist ist die Liste leer.
 
 ${LIST}: ${ingredientNames}`;
 

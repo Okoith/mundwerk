@@ -4,7 +4,7 @@ import type { MonthUsage } from '../../shared/usage.ts';
 import { StageError } from './errors.ts';
 import type { Settings } from './settings.ts';
 
-export type Purpose = 'recording' | 'tidy' | 'illustration' | 'trial';
+export type Purpose = 'recording' | 'photo' | 'tidy' | 'illustration' | 'trial';
 
 export interface Tokens {
   input: number;

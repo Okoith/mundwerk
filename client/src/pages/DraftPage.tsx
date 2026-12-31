@@ -6,6 +6,7 @@ import { ApiError, request } from '../api.ts';
 import { Button } from '../components/Button.tsx';
 import { FormError } from '../components/fields.tsx';
 import { CheckIcon } from '../components/icons.tsx';
+import { PhotoViewer } from '../components/PhotoViewer.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -18,9 +19,9 @@ import { useAction } from '../useAction.ts';
 import { usePolling } from '../usePolling.ts';
 
 const BACK = { to: '/', label: 'Start' };
-export const isInProgress = ({ status }: Pick<Draft, 'status'>) => status !== 'ready' && status !== 'failed';
+export const isInProgress = ({ status }: Pick<Draft, 'status'>) => status !== 'ready' && status !== 'failed' && status !== 'asking';
 
-/** From the recording to the recipe: first how far it got, then the editor. */
+/** From the recording or the photos to the recipe: first how far it got, then the editor. */
 export function DraftPage() {
   const { id = '' } = useParams();
   return <OneDraft key={id} id={id} />;
@@ -36,7 +37,15 @@ function OneDraft({ id }: { id: string }) {
   if (draft?.result) return <Review draft={draft} store={store} />;
   return (
     <main className="relative min-h-0 flex-1 overflow-y-auto">
-      {draft ? (
+      {draft?.status === 'asking' ? (
+        <Choice
+          draft={draft}
+          onChange={(next) => {
+            setData(next);
+            refresh();
+          }}
+        />
+      ) : draft ? (
         <Progress
           draft={draft}
           isOffline={Boolean(error)}
@@ -56,17 +65,72 @@ function OneDraft({ id }: { id: string }) {
 
 function Review({ draft, store }: { draft: Draft; store: DraftStore }) {
   const [start] = useState(() => ({ id: draft.id, baseVersion: null, form: toForm(draft.result!.recipe, draft.result!.quotes), questions: draft.result!.questions }));
-  return (
+  const isPhotographed = draft.kind === 'photos';
+  const editor = (
     <Editor
       title="Passt das so?"
       hint="Alles lässt sich antippen und ändern."
+      isPhotographed={isPhotographed}
       start={start}
       store={store}
       exit="/"
       savedText="Gespeichert. Die Familie kann es jetzt nachkochen."
-      discardText="Diesen Entwurf mit der Aufnahme verwerfen?"
+      discardText={`Diesen Entwurf mit ${isPhotographed ? 'den Fotos' : 'der Aufnahme'} verwerfen?`}
       onDiscardDraft={() => discard(draft.id)}
     />
+  );
+  return isPhotographed ? <Beside draft={draft}>{editor}</Beside> : editor;
+}
+
+const urlsOf = ({ id, photos }: Draft) => photos.map((photo) => `/api/drafts/${id}/photos/${photo}`);
+
+/** The photos above the editor, or beside it if there is room. They stay while it scrolls. */
+function Beside({ draft, children }: { draft: Draft; children: ReactNode }) {
+  const [isOpen, setOpen] = useState(true);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col @min-[600px]:flex-row">
+      <section
+        aria-label="Fotos zum Vergleichen"
+        className={`flex flex-none flex-col bg-espresso pt-[env(safe-area-inset-top)] text-creme ${isOpen ? 'h-[42%] @min-[600px]:h-auto @min-[600px]:w-[44%]' : '@min-[600px]:w-36'}`}
+      >
+        {isOpen && <PhotoViewer photos={urlsOf(draft)} />}
+        <div className="flex flex-none items-center justify-between gap-2 px-seite pb-1 @max-[599px]:min-h-12 @min-[600px]:flex-wrap">
+          <p className="text-[15px] font-bold">Vergleich die Mengen mit dem Foto.</p>
+          <button type="button" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} className="min-h-11 flex-none cursor-pointer font-extrabold underline">
+            {isOpen ? 'Zuklappen' : 'Foto zeigen'}
+          </button>
+        </div>
+      </section>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+    </div>
+  );
+}
+
+/** Several recipes were on the photos. */
+function Choice({ draft, onChange }: { draft: Draft; onChange(draft: Draft): void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Page title="Welches Rezept meinst du?" back={BACK}>
+      <p className="-mt-2 mb-5 text-braun-leise">Auf deinen Fotos stehen mehrere. Mundwerk schreibt eins davon auf.</p>
+      <ul className="flex flex-col gap-3">
+        {draft.choices.map((recipe) => (
+          <li key={recipe}>
+            <Button
+              look="secondary"
+              className="h-auto! py-3 wrap-anywhere"
+              disabled={busy}
+              onClick={() => void run(async () => onChange(await request<Draft>('POST', `/drafts/${draft.id}/choice`, { recipe })))}
+            >
+              {recipe}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-5 flex flex-col gap-3">
+        <FormError message={error} />
+        <Discard draft={draft} />
+      </div>
+    </Page>
   );
 }
 
@@ -126,11 +190,8 @@ function remainingText(seconds: number): string {
 }
 
 function Progress({ draft, isOffline, onChange }: { draft: Draft; isOffline: boolean; onChange(draft: Draft): void }) {
-  const { id, status, isWaiting, seconds, transcript, progress } = draft;
+  const { id, kind, status, isWaiting, seconds, transcript, progress, photos } = draft;
   const { busy, error, run } = useAction();
-  const [isAsking, setAsking] = useState(false);
-  const navigate = useNavigate();
-  const toast = useToast();
   const hasFailed = status === 'failed';
   const act = (path: string) => void run(async () => onChange(await request<Draft>('POST', `/drafts/${id}/${path}`)));
   const listening = isWaiting ? 'Gleich bist du dran' : progress?.remainingSeconds != null ? remainingText(progress.remainingSeconds) : 'geht gleich los';
@@ -141,23 +202,39 @@ function Progress({ draft, isOffline, onChange }: { draft: Draft; isOffline: boo
         <p className="-mt-2 mb-5 text-braun-leise">Du kannst die App solange schließen. Es wartet dann auf der Startseite.</p>
       )}
       <ol className="divide-y divide-linie rounded-karte bg-creme px-4.5 py-1.5 shadow-karte">
-        <Row state="done" title="Aufnahme gespeichert">
-          {seconds !== null && `${clock(seconds)} Minuten`}
-        </Row>
-        {transcript === null ? (
-          <Row state={hasFailed ? 'failed' : isWaiting ? 'open' : 'now'} title="Zuhören">
-            {hasFailed ? 'hat nicht geklappt' : listening}
-            {!hasFailed && !isWaiting && <Bar label="Zuhören" share={progress?.share || undefined} />}
-          </Row>
+        {kind === 'photos' ? (
+          <>
+            <Row state="done" title="Fotos gespeichert">
+              {photos.length === 1 ? 'Ein Foto' : `${photos.length} Fotos`}
+            </Row>
+            <Row state={hasFailed ? 'failed' : isWaiting ? 'open' : 'now'} title="Lesen">
+              {hasFailed ? 'hat nicht geklappt' : isWaiting ? 'Gleich bist du dran' : 'Claude schreibt ab, was auf den Fotos steht'}
+              {!hasFailed && !isWaiting && <Bar label="Lesen" />}
+            </Row>
+          </>
         ) : (
-          <Row state="done" title="Zugehört">
-            {countWords(transcript)} Wörter verstanden
+          <Row state="done" title="Aufnahme gespeichert">
+            {seconds !== null && `${clock(seconds)} Minuten`}
           </Row>
         )}
-        <Row state={transcript === null ? 'open' : hasFailed ? 'failed' : isWaiting ? 'open' : 'now'} title="Aufräumen">
-          {transcript === null ? 'Zutaten und Schritte sortieren' : hasFailed ? 'hat nicht geklappt' : isWaiting ? 'Gleich bist du dran' : 'dauert meist unter einer Minute'}
-          {transcript !== null && !hasFailed && !isWaiting && <Bar label="Aufräumen" />}
-        </Row>
+        {kind === 'recording' && (
+          <>
+            {transcript === null ? (
+              <Row state={hasFailed ? 'failed' : isWaiting ? 'open' : 'now'} title="Zuhören">
+                {hasFailed ? 'hat nicht geklappt' : listening}
+                {!hasFailed && !isWaiting && <Bar label="Zuhören" share={progress?.share || undefined} />}
+              </Row>
+            ) : (
+              <Row state="done" title="Zugehört">
+                {countWords(transcript)} Wörter verstanden
+              </Row>
+            )}
+            <Row state={transcript === null ? 'open' : hasFailed ? 'failed' : isWaiting ? 'open' : 'now'} title="Aufräumen">
+              {transcript === null ? 'Zutaten und Schritte sortieren' : hasFailed ? 'hat nicht geklappt' : isWaiting ? 'Gleich bist du dran' : 'dauert meist unter einer Minute'}
+              {transcript !== null && !hasFailed && !isWaiting && <Bar label="Aufräumen" />}
+            </Row>
+          </>
+        )}
         <Row state="open" title="Prüfen">
           Du schaust noch einmal drüber
         </Row>
@@ -178,14 +255,30 @@ function Progress({ draft, isOffline, onChange }: { draft: Draft; isOffline: boo
             </Button>
             {transcript !== null && (
               <Button look="secondary" disabled={busy} onClick={() => act('text')}>
-                Mit dem gehörten Text weitermachen
+                {kind === 'photos' ? 'Mit der Abschrift weitermachen' : 'Mit dem gehörten Text weitermachen'}
               </Button>
             )}
           </>
         )}
+        <Discard draft={draft} />
+      </div>
+    </Page>
+  );
+}
+
+function Discard({ draft: { id, kind, photos } }: { draft: Draft }) {
+  const { busy, error, run } = useAction();
+  const [isAsking, setAsking] = useState(false);
+  const navigate = useNavigate();
+  const toast = useToast();
+  const isOne = kind === 'recording' || photos.length === 1;
+  const what = kind === 'recording' ? 'Aufnahme' : isOne ? 'Foto' : 'Fotos';
+  return (
+    <>
+      <FormError message={error} />
         {isAsking ? (
           <div role="alertdialog" aria-label="Rückfrage" className="rounded-karte bg-kuerbis-hell p-4 text-espresso">
-            <p className="mb-3 font-extrabold">Diese Aufnahme verwerfen? Sie ist dann weg.</p>
+            <p className="mb-3 font-extrabold">{kind === 'recording' ? 'Diese Aufnahme verwerfen? Sie ist' : isOne ? 'Dieses Foto verwerfen? Es ist' : 'Diese Fotos verwerfen? Sie sind'} dann weg.</p>
             <div className="flex flex-wrap gap-2.5 *:flex-auto">
               <button type="button" autoFocus onClick={() => setAsking(false)} className="min-h-12.5 cursor-pointer rounded-knopf bg-oliv px-4 font-extrabold text-creme">
                 Behalten
@@ -197,7 +290,7 @@ function Progress({ draft, isOffline, onChange }: { draft: Draft; isOffline: boo
                   void run(async () => {
                     await discard(id);
                     void navigate('/', { replace: true });
-                    toast('Aufnahme verworfen.');
+                    toast(`${what} verworfen.`);
                   })
                 }
                 className="min-h-12.5 cursor-pointer rounded-knopf border-2 border-espresso px-4 font-extrabold"
@@ -208,11 +301,10 @@ function Progress({ draft, isOffline, onChange }: { draft: Draft; isOffline: boo
           </div>
         ) : (
           <button type="button" onClick={() => setAsking(true)} className="min-h-12.5 cursor-pointer font-bold text-rot underline">
-            Aufnahme verwerfen
+            {what} verwerfen
           </button>
         )}
-      </div>
-    </Page>
+    </>
   );
 }
 

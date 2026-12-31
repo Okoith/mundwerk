@@ -1,12 +1,16 @@
-// What server and client know about a recording on its way to a recipe.
+// What server and client know about a recording or photos on their way to a recipe.
 import { LIMITS, type RecipeContent } from './recipe.ts';
 
 export const MAX_RECORDING_SECONDS = 10 * 60;
 /** Ten minutes have about 4 MB. nginx lets 20 MB through. */
 export const MAX_RECORDING_SIZE = 19 * 1024 * 1024;
 export const DRAFT_DAYS = 30;
+/** Pages of one recipe. */
+export const MAX_PAGES = 5;
 
-export type DraftStatus = 'uploaded' | 'transcribing' | 'structuring' | 'ready' | 'failed';
+/** Photos arrive one by one first, and may show more than one recipe. */
+export type DraftStatus = 'receiving' | 'uploaded' | 'transcribing' | 'structuring' | 'asking' | 'ready' | 'failed';
+export type DraftKind = 'recording' | 'photos';
 export type SpeechService = 'whisper' | 'elevenlabs';
 
 /** Something Claude could not know or only assumes. Every one of them can be skipped. */
@@ -23,7 +27,7 @@ export type Question =
 /** What the editor opens with. */
 export interface DraftResult {
   recipe: RecipeContent;
-  /** For each step what was said, word for word. */
+  /** For each step what was said or what is written there, word for word. */
   quotes: (string | null)[];
   questions: Question[];
 }
@@ -40,6 +44,7 @@ export interface TidyJob {
 
 export interface DraftSummary {
   id: string;
+  kind: DraftKind;
   status: DraftStatus;
   /** Another job comes first. */
   isWaiting: boolean;
@@ -52,6 +57,10 @@ export interface DraftSummary {
 
 export interface Draft extends DraftSummary {
   transcript: string | null;
+  /** The photos in their order, below /api/drafts/<id>/photos. Empty for a recording. */
+  photos: string[];
+  /** The recipes on the photos, if someone has to say which one is meant. */
+  choices: string[];
   /** How far the listening got. */
   progress: {
     /** From 0 to 1. */

@@ -4,7 +4,7 @@ import { MAX_RECORDING_SECONDS } from '../../../shared/draft.ts';
 import { upload } from '../api.ts';
 import { Button } from '../components/Button.tsx';
 import { CircleButton } from '../components/CircleButton.tsx';
-import { CheckIcon, CrossIcon, MicrophoneIcon, PauseIcon, PlayIcon } from '../components/icons.tsx';
+import { CameraIcon, CheckIcon, CrossIcon, MicrophoneIcon, PauseIcon, PlayIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { draftStore } from '../editor/draft.ts';
 import { clock } from '../format.ts';
@@ -186,7 +186,13 @@ function Microphone({ stage, onBegin, onPause, onResume, onFinish, onDiscard }: 
             </li>
           ))}
         </ul>
-        <Link to={WRITE} className={`mt-5 ${lightButton}`}>
+        {user.canTidy && (
+          <Link to="/neu/fotos" className={`mt-5 ${lightButton}`}>
+            <CameraIcon size={22} />
+            Rezept fotografieren
+          </Link>
+        )}
+        <Link to={WRITE} className={`mt-3 ${lightButton}`}>
           {hasStarted ? 'Angefangenes Rezept weiterschreiben' : 'Lieber selbst schreiben'}
         </Link>
       </Frame>
