@@ -186,22 +186,33 @@ test('the service worker shows every message, even a broken one, and opens the r
   const registrationId = await registered;
   const origin = new URL(page.url()).origin;
   const deliver = (data: string) => devtools.send('ServiceWorker.deliverPushMessage', { origin, registrationId, data });
-  const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(({ title, body, data }) => ({ title, body, path: (data as { path: string }).path })));
-  await deliver(JSON.stringify({ title: 'Mondnudeln', body: 'Schritt 2', path: '/konto', tag: 'timer-1' }));
-  await expect.poll(shown).toEqual([{ title: 'Mondnudeln', body: 'Schritt 2', path: '/konto' }]);
+  const [worker] = context.serviceWorkers();
+  // The browser on GitHub has no place to keep notifications. What the worker wants to show
+  // is noted instead.
+  await worker!.evaluate(() => {
+    const scope = globalThis as unknown as { shown: object[]; registration: ServiceWorkerRegistration };
+    scope.shown = [];
+    scope.registration.showNotification = (title, options) => {
+      const { body, tag, data } = options!;
+      scope.shown.push({ title, body, tag, path: (data as { path: string }).path });
+      return Promise.resolve();
+    };
+  });
+  const shown = () => worker!.evaluate(() => (globalThis as unknown as { shown: object[] }).shown);
+  const message = { title: 'Mondnudeln', body: 'Schritt 2', path: '/konto', tag: 'timer-1' };
+  await deliver(JSON.stringify(message));
+  await expect.poll(shown).toEqual([message]);
   for (const broken of ['kaputt', 'null', '{}']) await deliver(broken);
-  await expect.poll(async () => (await shown()).filter(({ title, path }) => title === 'Mundwerk' && path === '/').length).toBeGreaterThan(0);
+  const general = { title: 'Mundwerk', body: 'Öffne Mundwerk, es gibt etwas Neues.', path: '/', tag: '' };
+  await expect.poll(shown).toEqual([message, general, general, general]);
 
   // An open app goes there without loading anew.
-  const [worker] = context.serviceWorkers();
   await page.evaluate(() => Object.assign(window, { stillHere: true }));
-  await worker!.evaluate(async () => {
-    const scope = globalThis as unknown as { registration: ServiceWorkerRegistration };
-    const [notification] = await scope.registration.getNotifications({ tag: 'timer-1' });
+  await worker!.evaluate(() => {
     // Focus needs a real tap, which no test can give. Everything else is as it will be.
-    Object.defineProperty((globalThis as unknown as { WindowClient: { prototype: object } }).WindowClient.prototype, 'focus', { value(this: unknown) { return Promise.resolve(this); } });
-    const event = new (globalThis as unknown as { NotificationEvent: new (type: string, init: object) => Event }).NotificationEvent('notificationclick', { notification });
-    dispatchEvent(event);
+    const { WindowClient } = globalThis as unknown as { WindowClient: { prototype: object } };
+    Object.defineProperty(WindowClient.prototype, 'focus', { value(this: unknown) { return Promise.resolve(this); } });
+    dispatchEvent(Object.assign(new Event('notificationclick'), { notification: { close() {}, data: { path: '/konto' } }, waitUntil() {} }));
   });
   await expect(page).toHaveURL('/konto');
   expect(await page.evaluate(() => (window as { stillHere?: boolean }).stillHere)).toBe(true);
