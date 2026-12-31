@@ -20,6 +20,9 @@ export function AccountPage() {
       )}
       <div className="mb-6 flex flex-col gap-3">
         <LinkCard to="/konto/passwort" title="Passwort ändern" />
+        <LinkCard to="/konto/claude" title="Mit Claude verbinden">
+          Rezepte im Chat suchen und aufschreiben
+        </LinkCard>
         {isAdmin && (
           <LinkCard to="/verwaltung" title="Verwaltung">
             Nur für Admins

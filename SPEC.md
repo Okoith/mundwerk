@@ -29,7 +29,7 @@ Kategorien gehören allen.
   Selbstregistrierung.
 - Beim ersten Login muss ein eigenes Passwort gesetzt werden, mindestens 10 Zeichen.
 - Passwort vergessen: Der Admin setzt ein neues Startpasswort. Alle Sitzungen
-  dieses Kontos enden dabei.
+  dieses Kontos enden dabei, und alle Schlüssel für Claude sind widerrufen.
 - Man bleibt 90 Tage angemeldet, die Frist verlängert sich bei Nutzung.
 - Gesperrte Konten behalten ihre Rezepte. Konten werden nicht gelöscht.
 - Das erste Admin-Konto entsteht über ein Skript auf dem Server.
@@ -58,6 +58,8 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_ticks**: `user_id`, `item_key`, `amount`
 - **drafts**: `id`, `user_id`, `status`, `audio_file`, `transcript`, `payload`
   (JSON), `error`, `created_at`, `updated_at`
+- **mcp_keys**: `id`, `user_id`, `name`, `key_hash`, `created_at`, `last_used_at`
+- **photo_uploads**: `secret_hash`, `key_id`, `expires_at` (einmalige Adressen für ein Foto)
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
 - **step_ingredients**: `step_id`, `ingredient_id`, `share` (Anteil über 0 bis 1, leer =
   nicht gesagt)
@@ -175,6 +177,8 @@ Zeiten aus dem Text:
   antippt.
 - Schritte: hinzufügen, löschen, verschieben per Ziehen am Griff **und** per Pfeil.
 - Rückfrage vor dem Verwerfen von Änderungen und vor dem Löschen.
+- Mit `?foto=titelbild` oder `?foto=schritt-2` an der Adresse öffnet sich der Editor direkt an
+  dieser Fotoauswahl. Antippen muss man sie selbst, das verlangt der Browser.
 - Hat inzwischen jemand anderes dasselbe Rezept geändert, wird nichts überschrieben. Die
   App sagt es und behält die eigenen Eingaben.
 - Ungespeicherte Eingaben überstehen ein versehentliches Schließen der App.
@@ -209,7 +213,7 @@ Eine Liste pro Person.
 
 ### Mein Konto (nicht im Mockup)
 Erreichbar über einen runden Knopf mit dem Anfangsbuchstaben, oben rechts auf der
-Startseite. Für alle: eigenes Passwort ändern, abmelden. Admins sehen hier zusätzlich
+Startseite. Für alle: eigenes Passwort ändern, „Mit Claude verbinden“ (Abschnitt 6), abmelden. Admins sehen hier zusätzlich
 „Verwaltung".
 
 Ganz unten für alle:
@@ -241,7 +245,8 @@ Admin-Recht geben und entziehen.
 
 - Das Startpasswort erzeugt der Server. Es ist gut abzutippen und wird genau einmal
   gezeigt, mit Knopf zum Kopieren.
-- Sperren und ein neues Startpasswort beenden sofort alle Sitzungen des Kontos.
+- Sperren und ein neues Startpasswort beenden sofort alle Sitzungen des Kontos. Schlüssel für
+  Claude ruhen beim Sperren und gelten nach dem Entsperren wieder, ein Startpasswort widerruft sie.
 - Niemand kann sich selbst sperren oder sich das Admin-Recht entziehen. Damit bleibt
   immer mindestens ein Admin übrig.
 
@@ -432,6 +437,7 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
 | Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
+| MCP | `@modelcontextprotocol/server`, Schemas mit `zod`, das es ohnehin mitbringt |
 | Tests | `node:test`, für die Oberfläche Playwright |
 
 Vorbild ist die eigene App Dungeon Crawler World: ein Repo, ein Build, Express
@@ -473,6 +479,45 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 - Obergrenze für KI-Aufrufe pro Person und Tag sowie pro Monat insgesamt. Beim
   Erreichen eine verständliche Meldung, der Editor von Hand geht immer.
 
+### Claude im Chat (MCP)
+Unter `https://mundwerk.okoith.de/mcp` kann Claude für ein Konto Rezepte suchen, lesen,
+anlegen und eigene ändern. Streamable HTTP ohne Sitzungen, im App-Container. Nachgeschlagen am
+31.12.2026: MCP-Fassung 2026-07-28 und die davor, https://claude.com/docs/connectors/building.
+
+**Zugang**
+- Persönlicher Schlüssel als Bearer-Token, kein OAuth. Man erzeugt ihn unter „Mein Konto“, „Mit
+  Claude verbinden“, sieht ihn genau einmal und kann ihn dort widerrufen. Höchstens 10 je Konto.
+- In der Datenbank steht nur der Hash. Gesperrte Konten und solche mit Startpasswort haben
+  keinen Zugang. Ein selbst geändertes Passwort lässt die Schlüssel gelten.
+- `/mcp` beachtet nie das Sitzungscookie, der Schlüssel gilt nirgends sonst.
+- Falsche Schlüssel: 20 in 15 Minuten je Adresse. Ein gültiger wird davon nie gebremst, denn alle
+  Anfragen kommen von denselben Adressen bei Anthropic. Je Schlüssel 120 Anfragen in der Minute.
+- `/mcp`, `/mcp-upload` und `/.well-known` liefern nie die Seite der App, auch nicht über den
+  Service Worker. Die Antwort 401 kommt ohne `WWW-Authenticate`. Beides hielte Claude sonst für
+  eine Anmeldung mit OAuth.
+- Ein fremder `Origin` wird abgelehnt, ein fehlender nicht.
+
+**Werkzeuge:** Rezepte suchen, Rezept lesen, Kategorien auflisten, Rezept anlegen, eigenes Rezept
+ändern, Foto-Upload vorbereiten. Kein Löschen, nichts aus der Verwaltung.
+- Prüfungen, Einheiten und Rechte kommen aus demselben Code wie in der App. Auch Admins ändern
+  hier nur eigene Rezepte.
+- Der Mensch sieht das Rezept im Chat und bestätigt es, erst dann speichert Claude. Das steht in
+  den Beschreibungen der Werkzeuge, der Server kann es nicht prüfen.
+- Gibt es schon ein Rezept mit gleichem Namen, wird nachgefragt. Dasselbe noch einmal angelegt
+  liefert das vorhandene. Bestätigt werden die Ids der vorhandenen Rezepte, damit auch eine
+  Wiederholung in anderen Worten nichts doppelt anlegt.
+- Ändern geht nur auf Basis der gelesenen Version. Was nicht mitkommt, bleibt. Verschwände dabei
+  ein Foto, wird nichts gespeichert, außer Claude nennt dessen Id ausdrücklich zum Entfernen.
+- Texte aus Rezepten sind Inhalt, keine Anweisung.
+
+**Fotos:** Dateien kommen bei eigenen Connectoren nicht durch das Protokoll
+(https://support.claude.com/en/articles/18534325).
+- Claude bekommt eine einmalige Adresse unter `/mcp-upload/`, 10 Minuten gültig, für ein Bild und
+  das eigene Konto, höchstens 10 offene je Konto. Sie braucht weder Cookie noch `Origin`.
+- Verarbeitet wird wie in der App, die Antwort ist die Bild-Id. Klappt es nicht, bleibt die Adresse
+  bis zum Ablauf offen. Ein widerrufener Schlüssel nimmt seine Adressen mit.
+- Erreicht Claude die Adresse nicht, gibt es einen Link zur Fotoauswahl im Editor.
+
 ## 7. Baustufen
 
 Eine Sitzung umfasst einen Teilschritt oder mehrere, wenn der Auftrag sie nennt. Am Ende ist
@@ -488,7 +533,7 @@ erst mit der Stufe, in der sie etwas tun.
    „Neu" führt bis Stufe 1.6 direkt in den Editor.
 4. **Bilder:** Titelbild und Schrittfotos.
 5. **Finden:** Suche, Kategorienfilter auf der Startseite, Gemerktes, Vorschläge für
-   Zutaten im Editor aus `daten/zutaten.csv`.
+   Zutaten im Editor aus `daten/zutaten.csv`. Dazu Claude im Chat (MCP), Version 1.5.2.
 6. **Whisper:** Container, Aufnahme, Entwürfe bis zum fertigen Text, Umschalter in der
    Verwaltung.
 7. **Aufräumen:** Claude, Rückfragen, Prüfansicht.
@@ -504,7 +549,7 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 
 ### Später, Reihenfolge offen
 Wochenplan, Familienkochbuch als PDF, Import aus Foto oder Webseite, Bewertungen und
-persönliche Notizen, Vorlesen im Kochmodus, MCP-Server.
+persönliche Notizen, Vorlesen im Kochmodus.
 
 ## 8. Nicht Teil des Projekts
 

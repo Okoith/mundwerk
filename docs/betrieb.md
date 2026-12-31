@@ -186,6 +186,31 @@ wieder auf den Hauptzweig wechseln:
 cd /opt/mundwerk && git checkout main
 ```
 
+## Claude im Chat (MCP)
+
+Jeder verbindet Claude selbst, in der App unter „Mein Konto“, „Mit Claude verbinden“. Auf dem Server
+ist nichts einzurichten, auch nginx braucht keine Änderung, solange es alles an die App weitergibt.
+Nach dem ersten Update auf 1.5.2 einmal prüfen. Es muss `401 application/json` und dann
+`404 application/json` kommen. Steht dort `text/html`, antwortet nginx oder die Seite der App, und
+Claude verbindet sich nicht:
+
+```bash
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' -X POST https://mundwerk.okoith.de/mcp
+```
+
+```bash
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://mundwerk.okoith.de/.well-known/oauth-protected-resource
+```
+
+- **Schlüssel verloren oder in falschen Händen:** in der App widerrufen und einen neuen erzeugen. Ein
+  neues Startpasswort widerruft alle Schlüssel des Kontos. Sperren hält sie nur an.
+- **Fotos aus dem Chat** lädt Claude aus seiner Arbeitsumgebung hoch. Dafür muss dort Netzzugang zu
+  `mundwerk.okoith.de` erlaubt sein (bei Claude unter „Settings“, „Capabilities“, siehe
+  https://support.claude.com/en/articles/12111783). Ohne geht es über den Link zum Editor, den Claude
+  dann nennt.
+- Adressen unter `/mcp-upload/` stehen im Zugriffsprotokoll von nginx. Sie gelten einmal und höchstens
+  10 Minuten, danach sind sie wertlos. Schlüssel protokolliert die App nie.
+
 ## Backup
 
 Gesichert werden Datenbank und Bilder. Es klappt mit laufender und mit gestoppter App,
@@ -245,7 +270,8 @@ sie wieder. Der bisherige Stand geht nicht verloren, er liegt danach in
 `/opt/mundwerk/data/vor-restore-…`. Diesen Ordner löschst du selbst, wenn alles stimmt.
 
 Konten, Passwörter und Sperren sind danach ebenfalls auf dem Stand des Backups. Wer seitdem
-gesperrt wurde, ist wieder frei.
+gesperrt wurde, ist wieder frei. Auch seitdem widerrufene Schlüssel für Claude gelten wieder,
+also in der App nachsehen und noch einmal widerrufen.
 
 ## Wenn etwas nicht geht
 
@@ -263,6 +289,7 @@ cd /opt/mundwerk && docker compose ps && docker compose logs --tail 50
 | „Dieses Foto lässt sich nicht lesen" | Datei beschädigt, oder über 50 Megapixel und kein gewöhnliches JPEG. Anderes Foto nehmen. |
 | Fotos laden nicht hoch, alles andere geht | Platz auf der Festplatte prüfen mit `df -h /opt/mundwerk`. Das Foto bleibt solange auf dem Handy. |
 | „Gerade keine Verbindung" in der App | Handy ohne Internet oder App gestoppt. Die Oberfläche selbst ist auf dem Handy gespeichert. |
+| Claude meldet, dass die Verbindung nicht klappt | Schlüssel in „Mein Konto“ prüfen, dann die beiden Befehle unter „Claude im Chat (MCP)“. Bei Claude lässt sich ein Schlüssel nicht ändern, den Connector dort entfernen und neu anlegen. |
 | „Diese Anfrage kam nicht aus Mundwerk" beim Anmelden | Die Adresse passt nicht zu `PUBLIC_ORIGIN` in `docker-compose.yml`. |
 
 App anhalten und wieder starten:

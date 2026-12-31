@@ -22,7 +22,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/media\//],
+        // Claude takes the page of the app at the last two for a login with OAuth.
+        navigateFallbackDenylist: [/^\/api\//, /^\/media\//, /^\/mcp/i, /^\/\.well-known(\/|$)/i],
         cleanupOutdatedCaches: true,
       },
       manifest: {
@@ -53,6 +54,6 @@ export default defineConfig({
   server: {
     // The dev server would otherwise refuse files outside of client/.
     fs: { allow: ['..'] },
-    proxy: { '/api': 'http://127.0.0.1:3001', '/media': 'http://127.0.0.1:3001' },
+    proxy: Object.fromEntries(['/api', '/media', '/mcp', '/.well-known'].map((path) => [path, 'http://127.0.0.1:3001'])),
   },
 });

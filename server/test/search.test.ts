@@ -117,7 +117,7 @@ test('a database with recipes from step 1.3 keeps them and makes them searchable
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql', '007-description.sql']);
+  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql']);
   createApp({ db, dataDir, clientDir: tempDir(t), origin: 'https://mundwerk.test' });
   assert.deepEqual(db.prepare('SELECT title, minutes, cover_image_id FROM recipes').all(), [{ title: 'Käsekuchen', minutes: 60, cover_image_id: null }]);
   assert.deepEqual(db.prepare('SELECT text, image_id FROM steps').all(), [{ text: 'Backen.', image_id: null }]);

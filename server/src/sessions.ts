@@ -1,13 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import type { Request, Response } from 'express';
+import { createToken, hashToken } from './tokens.ts';
 import type { User } from './users.ts';
 
 const COOKIE = 'mundwerk_session';
 const DAY = 24 * 60 * 60 * 1000;
 export const SESSION_LENGTH = 90 * DAY;
-
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 function readToken(req: Request): string | undefined {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -32,7 +30,7 @@ export class Sessions {
   start(res: Response, userId: string): void {
     const now = this.#iso(0);
     this.#db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
-    const token = randomBytes(32).toString('base64url');
+    const token = createToken();
     this.#db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
       .run(hashToken(token), userId, this.#iso(SESSION_LENGTH), now);

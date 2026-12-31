@@ -103,3 +103,45 @@ export class LoginThrottle {
     }
   }
 }
+
+/** Allows so many hits per key within a sliding window. */
+export class RateLimit {
+  readonly #hits = new Map<string, number[]>();
+  readonly #limit: number;
+  readonly #window: number;
+  readonly #now: () => number;
+  #lastCleanup = 0;
+
+  constructor(limit: number, window: number, now: () => number) {
+    this.#limit = limit;
+    this.#window = window;
+    this.#now = now;
+  }
+
+  /** Counts a hit. Throws if there were too many, those are not counted. */
+  hit(key: string): void {
+    this.#cleanUp();
+    const times = this.#recent(key);
+    if (times.length >= this.#limit) {
+      const retryAfter = Math.ceil((times[0]! + this.#window - this.#now()) / 1000);
+      throw new HttpError(429, `Das waren zu viele Anfragen. Warte ${retryAfter} Sekunden und versuch es dann noch einmal.`, {
+        code: 'throttled',
+        retryAfter,
+      });
+    }
+    this.#hits.set(key, [...times, this.#now()]);
+  }
+
+  #recent(key: string): number[] {
+    const start = this.#now() - this.#window;
+    return (this.#hits.get(key) ?? []).filter((time) => time > start);
+  }
+
+  #cleanUp(): void {
+    if (this.#now() - this.#lastCleanup < this.#window) return;
+    this.#lastCleanup = this.#now();
+    for (const key of this.#hits.keys()) {
+      if (this.#recent(key).length === 0) this.#hits.delete(key);
+    }
+  }
+}

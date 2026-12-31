@@ -40,6 +40,14 @@ export interface StartPassword {
   startPassword: string;
 }
 
+/** With this Claude acts for an account. */
+export interface McpKey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 type Listener = () => void;
 let onSessionProblem: Listener = () => {};
 

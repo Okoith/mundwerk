@@ -2,11 +2,15 @@ import path from 'node:path';
 import express, { type ErrorRequestHandler } from 'express';
 import { type ApiOptions, createApi } from './api.ts';
 import { HttpError } from './errors.ts';
-import { createMedia } from './images.ts';
-import { ConflictError } from './recipes.ts';
+import { Images, createMedia } from './images.ts';
+import { createMcp } from './mcp.ts';
+import { McpKeys } from './mcp-keys.ts';
+import { PhotoUploads, createPhotoUploadApi } from './photo-uploads.ts';
+import { ConflictError, Recipes } from './recipes.ts';
 import { SearchIndex } from './search.ts';
 import { securityHeaders } from './security.ts';
 import { Sessions } from './sessions.ts';
+import { RateLimit } from './throttle.ts';
 
 interface AppOptions extends ApiOptions {
   clientDir: string;
@@ -37,11 +41,22 @@ export function createApp({ clientDir, ...apiOptions }: AppOptions) {
 
   app.use('/api', createApi(apiOptions));
 
-  new SearchIndex(apiOptions.db).rebuild();
-  const sessions = new Sessions(apiOptions.db, apiOptions.now ?? Date.now);
+  const { db, dataDir, origin, now = Date.now } = apiOptions;
+  new SearchIndex(db).rebuild();
+
+  const uploads = new PhotoUploads(db, new Images(db, dataDir, now), now);
+  const wrongGuesses = new RateLimit(20, 15 * 60 * 1000, now);
+  app.use('/mcp', createMcp({ recipes: new Recipes(db, now), keys: new McpKeys(db, now), uploads, origin, wrongGuesses, now }));
+  app.use('/mcp-upload', createPhotoUploadApi(uploads, wrongGuesses));
+  // Claude asks here whether there is a login with OAuth. The page of the app would look like a yes.
+  app.use('/.well-known', () => {
+    throw new HttpError(404, 'Das gibt es hier nicht.');
+  });
+
+  const sessions = new Sessions(db, now);
   app.use(
     '/media',
-    createMedia(apiOptions.dataDir, (req, res, next) => {
+    createMedia(dataDir, (req, res, next) => {
       const user = sessions.resume(req, res);
       // Whoever still has the start password does not get to see anything yet.
       if (user?.must_change_password !== 0) throw new HttpError(401, 'Melde dich bitte neu an.', { code: 'unauthenticated' });

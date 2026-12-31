@@ -14,6 +14,9 @@ export const LIMITS = {
   tagName: 24,
 } as const;
 
+/** From the design, so that the first recipe already has something to choose from. */
+export const SUGGESTED_TAGS = ['Vegetarisch', 'Schnell', 'Asia', 'Heißluftfritteuse', 'Klassiker'];
+
 export const TRASH_DAYS = 30;
 export const UNUSED_IMAGE_DAYS = 30;
 export const MAX_PHOTO_SIZE = 15 * 1024 * 1024;

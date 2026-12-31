@@ -121,7 +121,7 @@ function PickButton({ label, look, camera, onPick, children }: Omit<PickButtonsP
   const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <SmallButton label={label} look={look} onClick={() => input.current?.click()}>
+      <SmallButton label={label} look={look} data-pick-photo onClick={() => input.current?.click()}>
         {children}
       </SmallButton>
       <input
@@ -142,12 +142,13 @@ function PickButton({ label, look, camera, onPick, children }: Omit<PickButtonsP
   );
 }
 
-function SmallButton({ label, look = 'quiet', onClick, children }: { label: string; look?: 'dark' | 'quiet'; onClick(): void; children: ReactNode }) {
+function SmallButton({ label, look = 'quiet', onClick, children, ...rest }: { label: string; look?: 'dark' | 'quiet'; onClick(): void; children: ReactNode; 'data-pick-photo'?: true }) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
+      {...rest}
       className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-[14px] px-3.5 text-[15px] font-extrabold ${looks[look]}`}
     >
       {children}

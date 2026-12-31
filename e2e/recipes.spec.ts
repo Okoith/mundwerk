@@ -48,7 +48,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
   await page.goto('/');
-  await page.getByRole('link', { name: 'Neu' }).click();
+  await page.getByRole('link', { name: 'Neu', exact: true }).click();
   await expectUsable(page);
 
   await save(page);
