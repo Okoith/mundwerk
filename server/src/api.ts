@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import express, { type RequestHandler, type Response, Router } from 'express';
+import { pdfFileName } from '../../shared/pdf.ts';
 import { InputError, isId, parseRecipe, textKey } from '../../shared/recipe.ts';
 import { type AiUsage, MAX_DAY_LIMIT, MAX_MONTH_LIMIT, type PaintingState } from '../../shared/usage.ts';
 import { HttpError } from './errors.ts';
@@ -14,6 +15,7 @@ import {
 import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
+import { createPdf, describeRecipe, readPortions } from './recipe-pdf.ts';
 import { Recipes } from './recipes.ts';
 import type { Illustrations } from './illustrations.ts';
 import type { ShoppingLists } from './shopping.ts';
@@ -170,7 +172,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     next();
   });
 
-  api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations));
+  api.use('/recipes', createRecipeApi(recipes, services.drafts, services.illustrations, dataDir));
   api.use('/drafts', createDraftApi(services.drafts));
   api.use('/tidy', createTidyApi(services.tidyJobs));
   api.use('/shopping', createShoppingApi(services.shopping));
@@ -247,7 +249,7 @@ function createShoppingApi(shopping: ShoppingLists): Router {
   return router;
 }
 
-function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations): Router {
+function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illustrations, dataDir: string): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -256,6 +258,15 @@ function createRecipeApi(recipes: Recipes, drafts: Drafts, illustrations: Illust
 
   router.get('/:id', (req, res) => {
     res.json(recipes.get(req.params.id, currentUser(res)));
+  });
+
+  // Nothing is kept, and only whoever is logged in gets it. There is no link for others.
+  router.get('/:id/pdf', async (req, res) => {
+    const recipe = recipes.get(req.params.id, currentUser(res));
+    const job = describeRecipe(recipe, readPortions(req.query.portions, recipe.basePortions), dataDir);
+    const pdf = await createPdf(job, dataDir, () => req.socket.destroyed);
+    if (!pdf || req.socket.destroyed) return;
+    res.attachment(pdfFileName(recipe.title)).type('application/pdf').send(pdf);
   });
 
   // Creates and changes. A repeated request has the same effect as a single one.

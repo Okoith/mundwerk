@@ -4,7 +4,7 @@ import * as fontkit from 'fontkit';
 import sharp, { type OverlayOptions } from 'sharp';
 
 /** The image has no fonts installed, so letters are drawn as shapes from a font of our own. */
-const font = fontkit.openSync(fileURLToPath(import.meta.resolve('@fontsource/nunito/files/nunito-latin-700-normal.woff2'))) as fontkit.Font;
+const font = fontkit.openSync(fileURLToPath(import.meta.resolve('@expo-google-fonts/nunito/700Bold/Nunito_700Bold.ttf'))) as fontkit.Font;
 
 const [WIDTH, HEIGHT, LABEL, GAP] = [480, 360, 40, 16];
 

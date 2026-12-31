@@ -10,6 +10,7 @@ import { Page } from '../components/Page.tsx';
 import { PictureTools } from '../components/PictureTools.tsx';
 import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
+import { SharePdf } from '../components/SharePdf.tsx';
 import { ShoppingButton } from '../components/ShoppingButton.tsx';
 import { useWayBack } from '../history.ts';
 import { StepExtras, useStepDetails } from '../components/StepExtras.tsx';
@@ -131,10 +132,11 @@ function RecipeView({ recipe, onChange }: { recipe: Recipe; onChange(recipe: Rec
             </section>
           )}
 
+          <SharePdf key={portions} recipe={recipe} portions={portions} />
           {recipe.canEdit && (
             <Link
               to={`/rezepte/${recipe.id}/bearbeiten`}
-              className="mt-7.5 flex min-h-13 items-center justify-center rounded-knopf border-2 border-oliv px-4 font-extrabold text-oliv"
+              className="mt-3 flex min-h-13 items-center justify-center rounded-knopf border-2 border-oliv px-4 font-extrabold text-oliv"
             >
               Rezept bearbeiten
             </Link>

@@ -20,8 +20,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
-    "@fontsource/nunito": "6.0.2",
-    "@fontsource/young-serif": "6.0.2",
+    "@expo-google-fonts/nunito": "0.4.2",
+    "@expo-google-fonts/young-serif": "0.4.0",
     "@modelcontextprotocol/server": "2.6.0",
     "better-sqlite3": "13.2.0",
     "express": "5.3.0",
@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@fontsource-variable/nunito": "6.0.2",
+    "@fontsource/young-serif": "6.0.2",
     "@modelcontextprotocol/client": "2.6.0",
     "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",

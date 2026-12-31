@@ -261,7 +261,8 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 
 - Inhalt: Name, „Von" und Name des Erstellers (auch beim eigenen Rezept, nie „Von dir"),
   Beschreibung, Portionen, Dauer, Zutaten, Schritte, Titelbild und alle Schrittfotos. Was fehlt,
-  hinterlässt keine Lücke. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
+  hinterlässt keine Lücke. Auf Seiten ohne Zutaten nutzen die Schritte die ganze
+  Breite. Smileys kennen die Schriften nicht, sie fallen weg. Kategorien, Zutaten je Schritt und Links stehen nicht darin.
 - Die Mengen gelten für die gerade gewählten Portionen.
 - Titelbild ist das eigene Foto, sonst die Illustration. Ohne beides geht der Kopf über die
   ganze Breite. Den leeren Teller und „Bild wird gerade gemalt" gibt es im PDF nie.
@@ -277,7 +278,8 @@ das Aussehen ist `design/pdf/muster-rezept.pdf`.
 - Dateiname ist der Rezeptname, ohne Zeichen, die in Dateinamen stören.
 - Auf dem Handy öffnet sich das Teilen-Menü mit der Datei, dort gibt es auch „Drucken". Das iPhone
   verlangt dafür einen frischen Tipp. Deshalb wird das PDF erst erstellt, danach erscheint der
-  Knopf „Teilen". Kann ein Browser keine Dateien teilen, wird es geöffnet oder heruntergeladen.
+  Knopf „Teilen". Kann ein Browser keine Dateien teilen, heißt der Knopf
+  „Herunterladen", ebenso auf dem PC. Mit anderen Portionen wird ein neues PDF erstellt.
 - Es bleibt dabei: kein Link, über den Fremde in die App kommen.
 
 ### Kochmodus (`10`, `11`)
@@ -567,7 +569,8 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Oberfläche | React, React Router, Vite, Tailwind CSS |
 | PWA | `vite-plugin-pwa` |
 | Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
-| Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
+| Schriften | Young Serif und Nunito, **selbst ausgeliefert**. Für das PDF dieselben als TTF aus `@expo-google-fonts` |
+| PDF | `pdfkit`, zeichnet Text und Bilder selbst, ohne Browser |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
 | Claude | `@anthropic-ai/sdk`, das offizielle Paket, für Streaming und eindeutige Fehler |
 | MCP | `@modelcontextprotocol/server`, Schemas mit `zod`, das es ohnehin mitbringt |
