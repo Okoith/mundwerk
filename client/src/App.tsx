@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Navigation } from './components/Navigation.tsx';
 import { ToastProvider } from './components/Toast.tsx';
@@ -14,7 +14,9 @@ import { DraftPage } from './pages/DraftPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
 import { FirstPasswordPage } from './pages/FirstPasswordPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
+import { InstallPage } from './pages/InstallPage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
+import { NotificationsPage } from './pages/NotificationsPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
@@ -31,6 +33,8 @@ import { UsagePage } from './pages/UsagePage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
 import { scrollToTop, usePageMemory } from './history.ts';
+import { openPush } from './push/device.ts';
+import { useOpenedNotification } from './push/useOpenedNotification.ts';
 import { useSessionState } from './session.tsx';
 import { useKeyboardSpace } from './keyboard.ts';
 import { useSynchronisation } from './shopping/useSynchronisation.ts';
@@ -67,6 +71,10 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
   // Before the first list is shown to another person.
   useState(forgetLists);
   useState(() => openCooking(userId));
+  useOpenedNotification();
+  useEffect(() => {
+    if (!isOffline) void openPush();
+  }, [isOffline]);
   const isCooking = /^\/rezepte\/[^/]+\/kochen$/.test(pathname);
   // Recording and editor fill the screen and have their own buttons at the bottom.
   const editing = /^\/(neu(\/(schreiben|fotos))?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
@@ -101,6 +109,8 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />
                 <Route path="/konto/passwort" element={<PasswordPage />} />
+                <Route path="/konto/installieren" element={<InstallPage />} />
+                <Route path="/konto/mitteilungen" element={<NotificationsPage />} />
                 <Route path="/konto/claude" element={<ClaudePage />} />
                 {/* Only tidies up the menu. The server checks the rights. */}
                 {isAdmin && (

@@ -2,7 +2,7 @@ import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const port = 3101;
-const fakePort = 3102;
+export const fakePort = 3102;
 
 export const admin = { name: 'Testchefin', password: 'testchefin-kocht', state: 'e2e/results/admin.json' };
 export const dataDir = 'e2e/results/data';
@@ -44,6 +44,8 @@ export default defineConfig({
         DATA_DIR: dataDir,
         PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
         WHISPER_URL: `http://127.0.0.1:${fakePort}`,
+        // No test sends a real notification.
+        PUSH_GATEWAY: `http://127.0.0.1:${fakePort}/push`,
         // Whatever is set on this computer must not cost anything here.
         ELEVENLABS_API_KEY: '',
         ANTHROPIC_API_KEY: 'not-a-real-key',

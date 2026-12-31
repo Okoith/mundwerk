@@ -44,7 +44,7 @@ test('from telling to the saved recipe', async ({ page }) => {
   await expect(title(page)).toHaveText('Dein Rezept wird aufgeschrieben');
   await expect(title(page)).toHaveText('Passt das so?', { timeout: 20_000 });
   await expectUsable(page);
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Mondeier');
+  await expect(page.getByLabel('Gericht', { exact: true })).toHaveValue('Mondeier');
   // Word for word above what became of it, and what the step needs below.
   const step = page.getByRole('listitem').filter({ has: page.getByLabel('Schritt 2', { exact: true }) });
   await expect(step).toContainText('„Dann streust du Cheyenne-Pfeffer und Schnittlauch drüber.“');

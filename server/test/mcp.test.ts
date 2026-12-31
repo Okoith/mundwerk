@@ -419,7 +419,7 @@ test('what does not fit is refused with a message that helps', async (t) => {
     [ingredient({ amount: 0.3333 }), /ingredients\[0\].*Nachkommastellen/],
     [ingredient({ name: '' }), /ingredients\[0\].*fehlt noch die Zutat/],
     [ingredient({ menge: 3 }), /menge/],
-    [soup({ title: ' ' }), /title.*Namen/],
+    [soup({ title: ' ' }), /title.*wie das Gericht heißt/],
     [soup({ basePortions: 21 }), /basePortions.*1 bis 20/],
     [soup({ basePortions: undefined }), /basePortions/],
     [soup({ steps: [{ text: 'x'.repeat(2001) }] }), /steps\[0\].*2000/],

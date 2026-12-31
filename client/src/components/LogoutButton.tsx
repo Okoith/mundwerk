@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { request } from '../api.ts';
 import { useSessionState } from '../session.tsx';
 import { closeCooking } from '../cooking/store.ts';
+import { closePush } from '../push/device.ts';
 import { closeList, countUnsent } from '../shopping/list.ts';
 import { useAction } from '../useAction.ts';
 import { Button } from './Button.tsx';
@@ -21,6 +22,8 @@ export function LogoutButton() {
       if (count > 0) return;
       await request('POST', '/logout');
       await closeList();
+      // First, so that ending the timers is no reason for another request.
+      closePush();
       closeCooking();
       // The next person to log in on this phone starts at the beginning.
       await navigate('/', { replace: true });

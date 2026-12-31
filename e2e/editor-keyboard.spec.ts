@@ -44,7 +44,7 @@ const keyboards: Record<string, (page: Page) => Promise<Keyboard>> = {
 
 const save = (page: Page) => page.getByRole('button', { name: 'Speichern' });
 const cancel = (page: Page) => page.getByRole('button', { name: 'Abbrechen' });
-const title = (page: Page) => page.getByLabel('Name', { exact: true });
+const title = (page: Page) => page.getByLabel('Gericht', { exact: true });
 
 async function expectVisible(page: Page, { visible }: Keyboard, ...elements: ReturnType<Page['locator']>[]) {
   for (const element of elements) {
@@ -109,7 +109,7 @@ for (const [name, create] of Object.entries(keyboards)) {
     // The phone opens the keyboard, because the wrong field gets the focus.
     await expect(title(page)).toBeFocused();
     await keyboard.open();
-    await expectVisible(page, keyboard, page.getByText('Gib dem Gericht noch einen Namen.'), title(page));
+    await expectVisible(page, keyboard, page.getByText('Trag noch ein, wie das Gericht heißt.'), title(page));
     await expect(save(page)).toHaveCount(0);
 
     await title(page).fill('Mondsuppe');

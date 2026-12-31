@@ -28,7 +28,7 @@ export function NewRecipePage() {
   return (
     <Editor
       title="Neues Rezept"
-      hint="Nur der Name ist Pflicht, der Rest geht auch später."
+      hint="Nur das Gericht ist Pflicht, der Rest geht auch später."
       start={start}
       store={store}
       exit="/"

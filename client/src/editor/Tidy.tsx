@@ -115,7 +115,7 @@ function Changes({ before, after }: { before: RecipeContent; after: RecipeConten
   const needs = (recipe: RecipeContent) => JSON.stringify(recipe.steps.map((step) => step.ingredients.map(({ index }) => recipe.ingredients[index]!.name)));
   return (
     <div className="mt-3 flex flex-col gap-3.5">
-      <Group title="Name" before={[before.title]} after={[after.title]} />
+      <Group title="Gericht" before={[before.title]} after={[after.title]} />
       <Group title="Beschreibung" before={[before.description]} after={[after.description]} />
       <Group title="Dauer" before={[minutesText(before.minutes)]} after={[minutesText(after.minutes)]} />
       <Group title="Zutaten" before={before.ingredients.map(line)} after={after.ingredients.map(line)} />

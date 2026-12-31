@@ -27,16 +27,24 @@ export class Sessions {
     this.#now = now;
   }
 
-  start(res: Response, userId: string): void {
+  /** Returns the hash of the new session. */
+  start(res: Response, userId: string): string {
     const now = this.#iso(0);
     this.#db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
     const token = createToken();
+    const tokenHash = hashToken(token);
     this.#db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-      .run(hashToken(token), userId, this.#iso(SESSION_LENGTH), now);
+      .run(tokenHash, userId, this.#iso(SESSION_LENGTH), now);
     // The old cookie may have been renewed or cleared earlier in this response.
     res.removeHeader('Set-Cookie');
     res.cookie(COOKIE, token, { ...cookieOptions, maxAge: SESSION_LENGTH });
+    return tokenHash;
+  }
+
+  /** What belongs to this phone and not to the account hangs on it. */
+  hashOf(req: Request): string {
+    return hashToken(readToken(req) ?? '');
   }
 
   /** Finds the account behind a request and extends the session. */

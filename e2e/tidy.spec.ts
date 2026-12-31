@@ -9,7 +9,7 @@ const accept = (page: Page) => page.getByRole('button', { name: 'Übernehmen' })
 async function write(page: Page, text: string) {
   await page.goto('/neu/schreiben');
   await expect(tidyButton(page)).toHaveCount(0);
-  await page.getByLabel('Name', { exact: true }).fill('Mondsuppe');
+  await page.getByLabel('Gericht', { exact: true }).fill('Mondsuppe');
   await page.getByLabel('Menge der Zutat 1').fill('500');
   await page.getByLabel('Zutat 1', { exact: true }).fill('mondkartoffeln');
   await step(page).fill(text);

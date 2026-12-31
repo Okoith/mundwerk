@@ -83,7 +83,7 @@ async function countLoads(page: Page) {
 
 test('search, load and restart, with the login and unsaved input kept', async ({ page, server }) => {
   await openOld(page, server, '/neu/schreiben');
-  await page.getByLabel('Name', { exact: true }).fill('Halbfertige Suppe');
+  await page.getByLabel('Gericht', { exact: true }).fill('Halbfertige Suppe');
   await page.goto(`${server.url}/konto`);
   await expect(shown(page)).toContainText(old);
   await expectUsable(page);
@@ -98,7 +98,7 @@ test('search, load and restart, with the login and unsaved input kept', async ({
   await expect(shown(page).getByRole('status')).toHaveText('Du hast die neueste Version.');
   await page.goto(`${server.url}/neu`);
   await page.getByRole('link', { name: 'Angefangenes Rezept weiterschreiben' }).click();
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Halbfertige Suppe');
+  await expect(page.getByLabel('Gericht', { exact: true })).toHaveValue('Halbfertige Suppe');
 });
 
 test('a plain reload keeps the old version, which is why there is a button', async ({ page, server }) => {
@@ -216,10 +216,10 @@ test('whoever leaves the page during the download is not interrupted', async ({ 
   await expect(shown(page).getByRole('status')).toHaveText('Die neue Version wird geladen …');
   await page.getByRole('link', { name: 'Neu', exact: true }).click();
   await page.getByRole('link', { name: 'Lieber selbst schreiben' }).click();
-  await page.getByLabel('Name', { exact: true }).fill('Mitten im Tippen');
+  await page.getByLabel('Gericht', { exact: true }).fill('Mitten im Tippen');
   server.release();
   await expect.poll(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))).toBe(true);
   await page.waitForTimeout(200);
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Mitten im Tippen');
+  await expect(page.getByLabel('Gericht', { exact: true })).toHaveValue('Mitten im Tippen');
   expect(loads()).toBe(0);
 });

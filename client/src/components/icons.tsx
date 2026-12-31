@@ -89,6 +89,29 @@ export const PauseIcon = lineIcon(20, 3, <path d="M7 4.500v11M13 4.500v11" />);
 
 export const PlayIcon = lineIcon(20, 2.4, <path d="M6.500 4v12l9.500-6Z" fill="currentColor" />);
 
+// The three that Apple draws next to the words in its share menu, redrawn in our own line.
+export const ShareIcon = lineIcon(24, 2.2, <path d="M8 9.500H5.500V21h13V9.500H16M12 15V3M8 6.500 12 3l4 3.500" />);
+
+export const AddIcon = lineIcon(
+  24,
+  2.2,
+  <>
+    <rect x="3.500" y="3.500" width="17" height="17" rx="4.500" />
+    <path d="M12 8v8M8 12h8" />
+  </>,
+);
+
+export const MoreIcon = lineIcon(24, 4, <path d="M5 12h.01M12 12h.01M19 12h.01" />);
+
+export const SwitchIcon = lineIcon(
+  24,
+  2,
+  <>
+    <rect x="2" y="6" width="20" height="12" rx="6" />
+    <circle cx="16" cy="12" r="3.200" fill="currentColor" />
+  </>,
+);
+
 export function GripIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">

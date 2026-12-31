@@ -178,8 +178,8 @@ export function readTagName(value: unknown): string {
  */
 export function parseRecipe(input: unknown, { needsTitle = true } = {}): RecipeContent {
   const data = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
-  const title = readText(data.title, 'title', 'Der Name', LIMITS.title);
-  if (!title && needsTitle) throw new InputError('title', 'Gib dem Gericht noch einen Namen.');
+  const title = readText(data.title, 'title', 'Das Feld „Gericht“', LIMITS.title);
+  if (!title && needsTitle) throw new InputError('title', 'Trag noch ein, wie das Gericht heißt.');
 
   const positions: (number | undefined)[] = [];
   let count = 0;

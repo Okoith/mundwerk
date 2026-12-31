@@ -15,6 +15,7 @@ import {
 import type { Drafts } from './drafts.ts';
 import { Images } from './images.ts';
 import { McpKeys } from './mcp-keys.ts';
+import type { Push } from './push.ts';
 import { createPdf, describeRecipe, readPortions } from './recipe-pdf.ts';
 import { draftPhotosPath, originalsPath } from './paths.ts';
 import { Recipes } from './recipes.ts';
@@ -84,7 +85,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   // Before the session check, so that a route without "await" checks the rights and
   // acts on them in one go. Two admins can then never remove each other at once.
   // A recipe at all its limits has about 150,000 characters of up to three bytes.
-  api.use(['/recipes', '/tidy', '/shopping'], express.json({ limit: '600kb' }));
+  api.use(['/recipes', '/tidy', '/shopping', '/push'], express.json({ limit: '600kb' }));
   api.use(express.json({ limit: '10kb' }), (req, _res, next) => {
     req.body ??= {};
     next();
@@ -159,8 +160,10 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
     if (sessions.resume(req, res)?.password_hash !== user.password_hash) {
       throw new HttpError(401, 'Melde dich bitte neu an.', { code: 'unauthenticated' });
     }
-    users.setPassword(user.id, hash, { isStartPassword: false });
-    sessions.start(res, user.id);
+    const before = sessions.hashOf(req);
+    const keptSession = sessions.start(res, user.id);
+    services.push.move(before, keptSession);
+    users.setPassword(user.id, hash, { isStartPassword: false, keptSession });
     res.json(describeSession(users.byId(user.id)!));
   });
 
@@ -176,6 +179,7 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   api.use('/drafts', createDraftApi(services.drafts, dataDir));
   api.use('/tidy', createTidyApi(services.tidyJobs));
   api.use('/shopping', createShoppingApi(services.shopping));
+  api.use('/push', createPushApi(services.push, sessions));
 
   api.post('/images', async (req, res) => {
     const id = await images.add(req, currentUser(res));
@@ -224,6 +228,31 @@ export function createApi({ db, dataDir, origin, now = Date.now, services }: Api
   return api;
 }
 
+/** Notifications. There is no id of a device to ask for: it is always the phone that is asking. */
+function createPushApi(push: Push, sessions: Sessions): Router {
+  const router = Router();
+  router.get('/', (req, res) => {
+    res.json(push.state(sessions.hashOf(req)));
+  });
+  router.put('/device', (req, res) => {
+    push.register(sessions.hashOf(req), currentUser(res), req.body);
+    res.json(push.state(sessions.hashOf(req)));
+  });
+  router.delete('/device', (req, res) => {
+    push.unregister(sessions.hashOf(req));
+    res.json(push.state(sessions.hashOf(req)));
+  });
+  router.put('/timers', (req, res) => {
+    push.setTimers(sessions.hashOf(req), req.body);
+    res.status(204).end();
+  });
+  router.post('/test', async (req, res) => {
+    await push.test(sessions.hashOf(req));
+    res.status(204).end();
+  });
+  return router;
+}
+
 function createShoppingApi(shopping: ShoppingLists): Router {
   const router = Router();
   router.get('/', (_req, res) => {
@@ -258,7 +287,7 @@ function sendPage(res: Response, file: string, root: string, next: NextFunction)
   });
 }
 
-function createRecipeApi(recipes: Recipes, { drafts, illustrations, originals }: Services, dataDir: string): Router {
+function createRecipeApi(recipes: Recipes, { drafts, illustrations, originals, onSaved }: Services, dataDir: string): Router {
   const router = Router();
 
   router.get('/', (_req, res) => {
@@ -307,7 +336,7 @@ function createRecipeApi(recipes: Recipes, { drafts, illustrations, originals }:
       const content = parseRecipe(recipe);
       // A recipe that was told or photographed has the id of its draft.
       drafts.save(id, keepOriginal, user, () => recipes.save(id, baseVersion, content, user));
-      illustrations.wake();
+      onSaved();
       res.json(recipes.get(id, user));
     } catch (error) {
       if (error instanceof InputError) throw new HttpError(400, error.message);
@@ -569,7 +598,7 @@ function createAdminApi(users: Users, sessions: Sessions, recipes: Recipes, { se
       if (error instanceof InputError) throw new HttpError(400, error.message);
       throw error;
     }
-    if (!name) throw new HttpError(400, 'Gib der Kategorie einen Namen.');
+    if (!name) throw new HttpError(400, 'Trag eine Kategorie ein.');
     recipes.renameCategory(req.params.id, name);
     res.json(recipes.categories());
   });

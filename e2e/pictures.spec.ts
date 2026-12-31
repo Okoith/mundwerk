@@ -6,7 +6,7 @@ const toggle = (page: Page) => page.getByRole('checkbox', { name: /Bilder automa
 
 async function write(page: Page, name: string) {
   await page.goto('/neu/schreiben');
-  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Gericht', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(title(page)).toHaveText(name);
 }

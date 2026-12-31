@@ -1,4 +1,4 @@
-// Stands in for Whisper and for the paid API of Claude. Everything here is invented.
+// Stands in for Whisper, for the paid API of Claude and for the services that deliver notifications. Everything here is invented.
 import http from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import sharp from 'sharp';
@@ -61,9 +61,17 @@ async function read(photo: string | undefined, { wanted }: { wanted?: string }) 
   return pageRecipe();
 }
 
+/** What was sent to which phone. */
+const delivered: { endpoint: string; message: unknown }[] = [];
+
 http
   .createServer(async (req, res) => {
     if (req.url === '/health') return res.end(JSON.stringify({ status: 'ok', loaded: false, busy: false }));
+    if (req.url === '/push') {
+      if (req.method === 'GET') return res.end(JSON.stringify(delivered));
+      delivered.push({ endpoint: String(req.headers['x-endpoint']), message: JSON.parse(decodeURIComponent(String(req.headers['x-message']))) });
+      return res.writeHead(201).end();
+    }
     if (req.url?.startsWith('/v1/messages')) {
       const { messages, system, images } = await readRequest(req);
       const content = JSON.parse(messages[0]!.content) as Written & { transcript?: string; wanted?: string };

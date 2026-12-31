@@ -53,6 +53,8 @@ export const testServices = (options: Pick<ServiceOptions, 'db' | 'dataDir'> & P
     claude: { apiKey: '', model: 'claude-sonnet-5-6' },
     ingredientNames: ['Olivenöl', 'Hummus'],
     pause: 5,
+    // No test may reach a phone. Those about notifications bring their own service.
+    push: { origin: ORIGIN, post: () => Promise.reject(new Error('no notifications in tests')) },
     ...options,
   });
 

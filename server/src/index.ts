@@ -15,6 +15,7 @@ const services = createServices({
   wordList: readWordList(),
   claude: config.claude,
   ingredientNames: readIngredientNames(),
+  push: { origin: config.origin, gateway: config.pushGateway },
 });
 const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts, originals: services.originals, tidyJobs: services.tidyJobs, shopping: services.shopping });
 
