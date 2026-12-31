@@ -203,6 +203,8 @@ test('unsaved input survives a reload and an expired session, but not discarding
   await expect(step(page, 1)).toHaveValue('Mitten im Sa');
   await expect(page.getByText('Deine Eingaben vom letzten Mal sind noch da.')).toBeVisible();
 
+  // Otherwise the shopping list notices it before the tap does.
+  await page.waitForLoadState('networkidle');
   const cookies = await context.cookies();
   await context.clearCookies();
   await save(page);

@@ -98,7 +98,7 @@ function AddItem() {
             setProblem('');
           }}
           onEnter={add}
-          className="min-w-0 flex-1 rounded-knopf border-[1.5px] border-braun-leise bg-creme px-3 text-base"
+          className="min-w-0 flex-1 rounded-knopf border-[1.5px] border-braun-leise bg-creme px-3 content-center text-base"
         />
         <button type="submit" className="min-h-12.5 flex-none cursor-pointer rounded-knopf bg-oliv px-4 font-extrabold text-creme">
           Dazu
