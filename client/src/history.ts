@@ -40,6 +40,12 @@ const LISTS: Record<string, string> = {
   '/gemerkt': 'Zurück zu Gemerkt',
 };
 
+/** Back to the page this one was opened from, or there anew after a restart. */
+export function useReturnTo(path: string): () => void {
+  const navigate = useNavigate();
+  return () => void (visited[currentIndex() - 1] === path ? navigate(-1) : navigate(path, { replace: true }));
+}
+
 /** The way back to the list someone came from, with search, filter and position. */
 export function useWayBack(): { label: string; goBack?: () => void } {
   const navigate = useNavigate();

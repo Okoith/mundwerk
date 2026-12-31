@@ -5,6 +5,9 @@ import { ToastProvider } from './components/Toast.tsx';
 import { AccountPage } from './pages/AccountPage.tsx';
 import { ClaudePage } from './pages/ClaudePage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
+import { CookingBar } from './components/CookingBar.tsx';
+import { openCooking } from './cooking/store.ts';
+import { CookingPage } from './pages/CookingPage.tsx';
 import { CategoriesPage } from './pages/CategoriesPage.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
@@ -62,19 +65,28 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
   usePageMemory(main);
   // Before the first list is shown to another person.
   useState(forgetLists);
+  useState(() => openCooking(userId));
+  const isCooking = /^\/rezepte\/[^/]+\/kochen$/.test(pathname);
   // Recording and editor fill the screen and have their own buttons at the bottom.
   const editing = /^\/(neu(\/schreiben)?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
-  if (isOffline && pathname !== '/einkauf') return <OfflinePage hasList />;
+  if (isOffline && pathname !== '/einkauf' && !isCooking) return <OfflinePage hasList />;
   return (
     <ToastProvider>
       <div ref={shell} className="[container-type:size] relative flex h-dvh flex-col">
-        {editing ? (
+        {isCooking ? (
           <Routes>
-            <Route path="/neu" element={<RecordPage />} />
-            <Route path="/neu/schreiben" element={<NewRecipePage />} />
-            <Route path="/entwurf/:id" element={<DraftPage />} />
-            <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
+            <Route path="/rezepte/:id/kochen" element={<CookingPage />} />
           </Routes>
+        ) : editing ? (
+          <>
+            <Routes>
+              <Route path="/neu" element={<RecordPage />} />
+              <Route path="/neu/schreiben" element={<NewRecipePage />} />
+              <Route path="/entwurf/:id" element={<DraftPage />} />
+              <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
+            </Routes>
+            <CookingBar onlyRinging />
+          </>
         ) : (
           <>
             {/* The key gives every page its own scroll position, see history.ts. */}
@@ -114,6 +126,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 />
               </Routes>
             </main>
+            <CookingBar />
             <Navigation onTop={() => scrollToTop(main.current)} />
           </>
         )}

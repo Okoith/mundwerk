@@ -12,6 +12,7 @@ import { PortionStepper } from '../components/PortionStepper.tsx';
 import { RecipeMeta } from '../components/RecipeCard.tsx';
 import { SharePdf } from '../components/SharePdf.tsx';
 import { ShoppingButton } from '../components/ShoppingButton.tsx';
+import { CookingLink } from '../components/CookingLink.tsx';
 import { useWayBack } from '../history.ts';
 import { StepExtras, useStepDetails } from '../components/StepExtras.tsx';
 import { photoUrl } from '../photos.ts';
@@ -96,6 +97,7 @@ function RecipeView({ recipe, onChange }: { recipe: Recipe; onChange(recipe: Rec
               </ul>
             </section>
           )}
+          {steps.length > 0 && <CookingLink recipe={recipe} portions={portions} />}
           <ShoppingButton recipe={recipe} portions={portions} />
 
           {steps.length > 0 && (

@@ -1,4 +1,5 @@
 import { MAX_RECORDING_SECONDS } from '../../../shared/draft.ts';
+import { keepScreenOn } from '../wakeLock.ts';
 import { type Recording, type RecordingInfo, keepPiece } from './storage.ts';
 
 /**
@@ -68,7 +69,7 @@ export class Recorder {
   #since: number | null = null;
   #isStopping = false;
   #quietSince = performance.now();
-  #screen: WakeLockSentinel | undefined;
+  #letScreenOff = () => {};
 
   /** Asks for the microphone if necessary. Must be called right within a tap. */
   static async start(userId: string, listeners: Listeners): Promise<Recorder> {
@@ -118,7 +119,8 @@ export class Recorder {
     this.#recorder.start(PIECE);
     this.#since = performance.now();
     this.#timer = setInterval(this.#measure(), LEVEL_EVERY);
-    void this.#keepScreenOn();
+    // If it does not work, the recording goes on all the same.
+    this.#letScreenOff = keepScreenOn();
   }
 
   get seconds(): number {
@@ -133,7 +135,7 @@ export class Recorder {
     this.#recorder.requestData();
     this.#recorder.pause();
     this.#listeners.onLevel(0);
-    void this.#screen?.release();
+    this.#letScreenOff();
   }
 
   /** False if the microphone is gone and only a new recording helps. */
@@ -143,7 +145,7 @@ export class Recorder {
     this.#since = performance.now();
     this.#quietSince = performance.now();
     void this.#sound?.resume();
-    void this.#keepScreenOn();
+    this.#letScreenOff = keepScreenOn();
     return true;
   }
 
@@ -158,7 +160,7 @@ export class Recorder {
     await this.#ended;
     this.#stream.getTracks().forEach((track) => track.stop());
     void this.#sound?.close();
-    void this.#screen?.release();
+    this.#letScreenOff();
     await this.#saving;
     return { ...this.#info, seconds: this.#before / 1000, audio: new Blob(this.#pieces, { type: this.#info.type }) };
   }
@@ -201,18 +203,7 @@ export class Recorder {
   }
 
   readonly #onVisibility = () => {
-    if (document.hidden) {
-      // Perhaps the last chance to keep something.
-      if (this.#recorder.state === 'recording') this.#recorder.requestData();
-    } else if (this.#recorder.state === 'recording') void this.#keepScreenOn();
+    // Perhaps the last chance to keep something.
+    if (document.hidden && this.#recorder.state === 'recording') this.#recorder.requestData();
   };
-
-  async #keepScreenOn(): Promise<void> {
-    try {
-      // Given back by the browser whenever the app is not visible.
-      this.#screen = await navigator.wakeLock?.request('screen');
-    } catch {
-      // Low battery for example. The recording goes on.
-    }
-  }
 }
