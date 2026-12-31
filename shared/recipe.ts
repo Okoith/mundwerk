@@ -25,9 +25,19 @@ export interface Ingredient extends Amount {
   name: string;
 }
 
+/** What a step needs. */
+export interface StepIngredient {
+  /** Position in the ingredients of the recipe. */
+  index: number;
+  /** Part of its amount, 1 is all of it. Empty if nobody said how much. */
+  share: number | null;
+}
+
 export interface Step {
   text: string;
   imageId: string | null;
+  /** Empty if nobody said it, then the text is searched, see step-details.ts. */
+  ingredients: StepIngredient[];
 }
 
 /** Everything a person can edit. */
@@ -118,12 +128,40 @@ export function describeOrigin(origin: unknown): string {
   return /^von /i.test(text) ? `V${text.slice(1)}` : `Von ${text}`;
 }
 
-/** Cleans up and checks a recipe. Empty lines are dropped, everything else must fit. */
-export function parseRecipe(input: unknown): RecipeContent {
+/** Three thirds, each rounded, may be a little more than the whole. */
+const SHARE_TOLERANCE = 0.01;
+
+/** `positions` says where an ingredient went after empty lines were dropped, if it is still there. */
+function readStepIngredients(value: unknown, field: string, positions: (number | undefined)[], used: Map<number, number>): StepIngredient[] {
+  // From an app that does not know them yet. Whether that is allowed is up to the server.
+  if (value == null) return [];
+  const wrong = new InputError(field, 'Mit den Zutaten dieses Schritts stimmt etwas nicht.');
+  const seen = new Set<number>();
+  return readList(value, field, 'Zutaten in einem Schritt', LIMITS.ingredients).flatMap((entry) => {
+    const { index, share = null } = entry;
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= positions.length || seen.has(index as number)) throw wrong;
+    if (share !== null && !(typeof share === 'number' && share > 0 && share <= 1)) throw wrong;
+    seen.add(index as number);
+    const position = positions[index as number];
+    if (position === undefined) return [];
+    const total = (used.get(position) ?? 0) + (share ?? 0);
+    if (total > 1 + SHARE_TOLERANCE) throw new InputError(field, 'Eine Zutat ist auf die Schritte mit mehr als ihrer ganzen Menge verteilt.');
+    used.set(position, total);
+    return [{ index: position, share: share === null ? null : Number(share.toFixed(4)) || 0.0001 }];
+  });
+}
+
+/**
+ * Cleans up and checks a recipe. Empty lines are dropped, everything else must fit.
+ * Only what is still being written may be without a name.
+ */
+export function parseRecipe(input: unknown, { needsTitle = true } = {}): RecipeContent {
   const data = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const title = readText(data.title, 'title', 'Der Name', LIMITS.title);
-  if (!title) throw new InputError('title', 'Gib dem Gericht noch einen Namen.');
+  if (!title && needsTitle) throw new InputError('title', 'Gib dem Gericht noch einen Namen.');
 
+  const positions: (number | undefined)[] = [];
+  let count = 0;
   const ingredients = readList(data.ingredients, 'ingredients', 'Zutaten', LIMITS.ingredients).flatMap((entry, index) => {
     const field = `ingredient-${index}`;
     const name = readText(entry.name, field, 'Die Zutat', LIMITS.ingredientName);
@@ -139,16 +177,21 @@ export function parseRecipe(input: unknown): RecipeContent {
       }
     }
     if (!name) {
+      positions.push(undefined);
       if (amount === null) return [];
       throw new InputError(field, 'Bei einer Menge fehlt noch die Zutat.');
     }
+    positions.push(count);
+    count += 1;
     return [{ amount, unit, name }];
   });
 
+  const used = new Map<number, number>();
   const steps = readList(data.steps, 'steps', 'Schritte', LIMITS.steps).flatMap((entry, index) => {
     const text = readText(entry.text, `step-${index}`, `Schritt ${index + 1}`, LIMITS.stepText, true);
     const imageId = readImage(entry.imageId, `step-${index}`);
-    return text || imageId ? [{ text, imageId }] : [];
+    if (!text && !imageId) return [];
+    return [{ text, imageId, ingredients: readStepIngredients(entry.ingredients, `step-${index}`, positions, used) }];
   });
 
   if (!Array.isArray(data.tags)) throw new InputError('tags', 'Die Kategorien fehlen.');
@@ -190,7 +233,7 @@ export function sameContent(a: RecipeContent, b: RecipeContent): boolean {
       recipe.ingredients.map(({ amount, unit, name }) => [amount, unit, name]),
       // Noted on the phone by a version that had no photos yet.
       recipe.coverImageId ?? null,
-      recipe.steps.map(({ text, imageId }) => [text, imageId ?? null]),
+      recipe.steps.map(({ text, imageId, ingredients = [] }) => [text, imageId ?? null, ingredients.map(({ index, share }) => [index, share])]),
     ]);
   return comparable(a) === comparable(b);
 }

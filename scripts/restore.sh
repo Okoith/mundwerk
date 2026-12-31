@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Puts a backup back in place. Without a name it lists what there is.
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+source "$project_dir/scripts/start.sh"
 
 name="${1:-}"
 if [[ -z "$name" ]]; then
@@ -22,8 +23,8 @@ fi
 cd "$project_dir"
 docker compose stop app
 if ! backup_tool restore "$name"; then
-  docker compose up -d --no-build app
+  start_app || true
   fail "Zurückspielen hat nicht geklappt. Die App läuft wieder mit dem bisherigen Stand."
 fi
-docker compose up -d --no-build --wait app
+start_app
 echo "Die App läuft wieder."

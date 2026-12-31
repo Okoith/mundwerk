@@ -8,6 +8,12 @@ export function AdminPage() {
         <LinkCard to="/verwaltung/benutzer" title="Benutzer">
           Konten anlegen, sperren und Startpasswörter vergeben
         </LinkCard>
+        <LinkCard to="/verwaltung/spracherkennung" title="Spracherkennung">
+          Wer beim Erzählen zuhört, und ob es läuft
+        </LinkCard>
+        <LinkCard to="/verwaltung/ki-verbrauch" title="KI-Verbrauch">
+          Was das Aufräumen kostet, und die Obergrenzen
+        </LinkCard>
         <LinkCard to="/verwaltung/papierkorb" title="Papierkorb">
           Gelöschte Rezepte zurückholen
         </LinkCard>

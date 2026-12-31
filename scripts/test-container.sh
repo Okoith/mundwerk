@@ -8,6 +8,9 @@ source_dir="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 port=3901
 export COMPOSE_PROJECT_NAME=mundwerk-test
+# Invented, but they must not turn up anywhere outside the app.
+claude_key=erfundener-claude-schluessel
+elevenlabs_key=erfundener-elevenlabs-schluessel
 
 cleanup() {
   status=$?
@@ -36,7 +39,7 @@ sql() {
 
 cp -r "$source_dir/scripts" "$work/"
 sed "s/127.0.0.1:3001:3001/127.0.0.1:$port:3001/" "$source_dir/docker-compose.yml" > "$work/docker-compose.yml"
-printf 'MUNDWERK_BACKUP_DIR=%s\n' "$work/backups" > "$work/.env"
+printf 'MUNDWERK_BACKUP_DIR=%s\nANTHROPIC_API_KEY=%s\nELEVENLABS_API_KEY=%s\n' "$work/backups" "$claude_key" "$elevenlabs_key" > "$work/.env"
 cp -r "$source_dir/server/migrations" "$work/migrations"
 real="$(find "$work/migrations" -name '*.sql' -printf '%f\n' | sort | paste -sd, -)"
 # Test migrations continue the numbering of the real ones.
@@ -46,6 +49,9 @@ services:
   app:
     volumes:
       - ./migrations:/app/server/migrations:ro
+    environment:
+      # Nothing here may reach the paid service, not even with an invented key.
+      ANTHROPIC_BASE_URL: http://127.0.0.1:9
 YAML
 chmod 755 "$work"
 cd "$work"
@@ -132,6 +138,89 @@ expect "the cookie does not" "$(mcp "Cookie: $cookie")" 401
 expect "no login with OAuth is announced" "$(status "$app/.well-known/oauth-protected-resource")" "404 application/json; charset=utf-8"
 if docker compose logs app | grep -q -e "$key"; then expect "log" "contains the key" clean; fi
 
+step "Whisper"
+whisper() { docker compose ps -aq whisper; }
+in_whisper() { docker compose exec -T whisper python -c "$1"; }
+state() { docker inspect -f "$1" "$(whisper)"; }
+source scripts/start.sh
+expect "started by itself, only the app was named" "$(state '{{.State.Running}}')" true
+whisper_answers
+expect "no port to the outside" "$(state '{{len .NetworkSettings.Ports}} {{.HostConfig.PortBindings}}' | sed 's/^[0-9]* //')" "map[]"
+expect "the limits" "$(state '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}}')" "2726297600 2726297600 true [ALL]"
+expect "runs as uid 1000" "$(in_whisper 'import os; print(os.getuid())')" 1000
+expect "no way into the internet" "$(in_whisper '
+import socket
+try:
+    socket.create_connection(("1.1.1.1", 443), 5)
+    print("open")
+except OSError:
+    print("closed")')" closed
+expect "knows no keys" "$(docker compose exec -T whisper env | grep -c -e "$claude_key" -e "$elevenlabs_key" || true)" 0
+
+# A spoken sentence would need a voice. Whisper reads the file all the same.
+in_whisper '
+import av, numpy, sys, io
+out = io.BytesIO()
+with av.open(out, "w", "mp4") as file:
+    stream = file.add_stream("aac", rate=44100, layout="mono")
+    for start in range(0, 44100 * 4, 1024):
+        time = numpy.arange(start, start + 1024) / 44100
+        frame = av.AudioFrame.from_ndarray(numpy.float32([numpy.sin(time * 1400) * 0.2]), format="fltp", layout="mono")
+        frame.rate, frame.pts = 44100, start
+        file.mux(stream.encode(frame))
+    file.mux(stream.encode(None))
+sys.stdout.buffer.write(out.getvalue())' > photos/told.m4a
+draft_state() { call "$app/api/drafts/$1" | sed -n 's/.*"status":"\([^"]*\)".*/\1/p'; }
+tell() {
+  call -o /dev/null -w '%{http_code}' "$app/api/drafts/$1" -H "Content-Type: audio/mp4" --data-binary @photos/told.m4a
+}
+wait_for() { # draft, states that end the waiting
+  for _ in $(seq 60); do
+    if [[ " $2 " == *" $(draft_state "$1") "* ]]; then break; fi
+    sleep 1
+  done
+  draft_state "$1"
+}
+first_draft="22222222-2222-4222-8222-222222222222"
+expect "a recording is taken" "$(tell "$first_draft")" 201
+state_after="$(wait_for "$first_draft" "failed ready")"
+expect "Whisper has listened to it" "$(docker compose logs whisper | grep -c 'KB: done after')" 1
+echo "ok: the draft is $state_after"
+
+step "Whisper runs out of memory"
+second_draft="33333333-3333-4333-8333-333333333333"
+app_restarts="$(docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q app)")"
+# Without the model from before, otherwise it already uses more.
+docker compose restart --timeout 2 whisper
+docker update --memory 60m --memory-swap 60m "$(whisper)" > /dev/null
+expect "a recording is taken" "$(tell "$second_draft")" 201
+expect "the draft says so" "$(wait_for "$second_draft" "failed ready")" failed
+expect "only the process with the model died" "$(docker compose logs whisper | grep -c 'died (SIGKILL)' | sed 's/^[1-9].*/yes/')" yes
+expect "the app did not notice" "$(health) $(docker inspect -f '{{.State.OOMKilled}} {{.RestartCount}}' "$(docker compose ps -q app)")" "200 false $app_restarts"
+docker update --memory 2600m --memory-swap 2600m "$(whisper)" > /dev/null
+call -o /dev/null -X POST "$app/api/drafts/$second_draft/retry"
+for _ in $(seq 60); do
+  if [[ "$(docker compose logs whisper | grep -c 'KB: done after')" == 2 ]]; then break; fi
+  sleep 1
+done
+expect "the same recording works afterwards" "$(docker compose logs whisper | grep -c 'KB: done after')" 2
+
+step "Broken Whisper"
+docker compose stop --timeout 2 whisper
+expect "the app goes on" "$(health)" 200
+docker tag "$whisper_image" mundwerk-whisper:test-aside
+printf 'FROM %s\nCMD ["false"]\n' "$whisper_image" | docker build -q -t "$whisper_image" - > /dev/null
+docker compose up -d --no-build --wait app
+expect "a crashing Whisper does not stop the app" "$(health)" 200
+if whisper_answers; then expect "Whisper" running crashing; fi
+docker tag mundwerk-whisper:test-aside "$whisper_image"
+docker image rm mundwerk-whisper:test-aside > /dev/null
+start_app
+whisper_answers
+echo "ok: the good one runs again"
+if docker compose logs | grep -q -e "$claude_key" -e "$elevenlabs_key"; then expect "log" "contains keys" clean; fi
+echo "ok: no keys in the log"
+
 step "Existing database"
 echo "CREATE TABLE pots (name TEXT NOT NULL);" > "migrations/$(number)-pots.sql"
 docker compose restart app && docker compose up -d --no-build --wait app
@@ -142,6 +231,7 @@ expect "both migrations applied once" "$(sql "SELECT substr(name, 5) FROM schema
 expect "data survived" "$(sql "SELECT name || ' ' || lid FROM pots")" "Suppentopf Glas"
 
 step "Backup while running"
+sql "UPDATE drafts SET status = 'failed', error = 'listening_died', transcript = NULL WHERE id = '$second_draft'" > /dev/null
 scripts/backup.sh
 first="$(ls backups)"
 expect "app still healthy" "$(health)" 200
@@ -157,7 +247,7 @@ second="$(ls backups | tail -n 1)"
 expect "app is still stopped" "$(docker compose ps -q app)" ""
 
 step "Restore the first backup"
-rm -r data/images
+rm -r data/images data/recordings
 scripts/restore.sh "$first" --ja
 expect "health" "$(health)" 200
 expect "old data is back" "$(sql 'SELECT name FROM pots')" "Suppentopf"
@@ -166,6 +256,11 @@ expect "in both sizes" "$(media "$photo-klein.webp")" 200
 expect "it is the same" "$(cmp photos/before.webp photos/after.webp && echo same)" same
 expect "it still belongs to its recipe" "$(sql "SELECT cover_image_id FROM recipes")" "$photo"
 expect "the later photo is gone" "$(media "$later.webp")" 404
+
+expect "recordings are not in the backup" "$(find backups -path '*recordings*' | wc -l)" 0
+expect "the draft is back" "$(draft_state "$second_draft")" failed
+expect "and says that its recording is gone" "$(call "$app/api/drafts/$second_draft" | grep -c 'Die Aufnahme gibt es nicht mehr')" 1
+expect "without Whisper starting over" "$(docker compose logs whisper --since 20s | grep -c 'KB:' || true)" 0
 
 step "Restore the second backup"
 scripts/restore.sh "$second" --ja

@@ -2,15 +2,18 @@
 # Brings the server to the latest state of main once GitHub has tested it.
 # Called every few minutes by mundwerk-deploy.timer. Quiet as long as there is nothing new.
 #   deploy.sh            normal run
-#   deploy.sh --nochmal  also retries a version that failed before
+#   deploy.sh --nochmal  also retries a version that failed before, and Whisper
 set -euo pipefail
 
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image=mundwerk:local
 previous=mundwerk:vorher
+whisper_previous=mundwerk-whisper:vorher
 status_url="${MUNDWERK_STATUS_URL:-https://api.github.com/repos/Okoith/mundwerk/actions/workflows/pruefen.yml/runs}"
 # Remembers the version that failed, so it is not tried again every few minutes.
 failed_file=/var/lib/mundwerk-deploy/failed
+# Read now, the update may replace it.
+source "$project_dir/scripts/start.sh"
 
 fail() {
   echo "Fehler: $*" >&2
@@ -32,6 +35,36 @@ give_up() {
   fail "$*"
 }
 
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2> /dev/null || true; }
+
+# Only our own image from the update before last. A prune would also hit other apps.
+remove_stale() {
+  if [[ -n "$1" && "$1" != "$(image_id "$2")" && "$1" != "$(image_id "$3")" ]]; then
+    docker image rm "$1" > /dev/null 2>&1 || true
+  fi
+}
+
+# The app matters more than Whisper. Whatever goes wrong here is only reported.
+build_whisper() {
+  if ! docker compose build --quiet whisper; then
+    echo "Whisper ließ sich nicht bauen, es bleibt beim bisherigen. Noch einmal versuchen mit --nochmal"
+  fi
+}
+
+check_whisper() {
+  if whisper_answers; then return; fi
+  docker compose logs --tail 15 whisper || true
+  if [[ -n "$(image_id "$whisper_previous")" && "$(image_id "$whisper_previous")" != "$(image_id "$whisper_image")" ]]; then
+    docker tag "$whisper_previous" "$whisper_image"
+    start_app || true
+    if whisper_answers; then
+      echo "Der neue Whisper antwortet nicht, der bisherige läuft weiter."
+      return
+    fi
+  fi
+  echo "Whisper antwortet nicht. Die App läuft, Aufnahmen warten solange. Siehe docs/betrieb.md, Spracherkennung."
+}
+
 # In a function, because the update replaces this file while it is running.
 main() {
   [[ $EUID -eq 0 ]] || fail "Bitte als root ausführen."
@@ -51,6 +84,11 @@ main() {
   old="$(git rev-parse HEAD)"
   new="$(git rev-parse origin/main)"
   if [[ "$old" == "$new" ]]; then
+    if [[ "${1:-}" == --nochmal ]]; then
+      build_whisper
+      start_app
+      check_whisper
+    fi
     if [[ -t 1 ]]; then echo "Schon aktuell: ${old:0:7}"; fi
     return
   fi
@@ -70,32 +108,36 @@ main() {
   echo "Aktualisiere von ${old:0:7} auf ${new:0:7}"
   scripts/backup.sh || fail "Ohne Backup keine Aktualisierung. Nächster Versuch folgt."
 
-  local stale
-  stale="$(docker image inspect -f '{{.Id}}' "$previous" 2> /dev/null || true)"
+  local stale whisper_stale
+  stale="$(image_id "$previous")"
+  whisper_stale="$(image_id "$whisper_previous")"
   docker tag "$image" "$previous"
+  if [[ -n "$(image_id "$whisper_image")" ]]; then docker tag "$whisper_image" "$whisper_previous"; fi
   git merge --quiet --ff-only origin/main || give_up "git merge hat nicht geklappt. Wurde auf dem Server etwas geändert?"
 
-  if ! MUNDWERK_COMMIT="$(git rev-parse --short=7 HEAD)" docker compose build --quiet; then
+  if ! MUNDWERK_COMMIT="$(git rev-parse --short=7 HEAD)" docker compose build --quiet app; then
     git reset --quiet --keep "$old"
     docker tag "$previous" "$image"
     give_up "Bauen von ${new:0:7} hat nicht geklappt. Die App läuft unverändert mit ${old:0:7}."
   fi
 
-  if ! docker compose up -d --no-build --wait app; then
+  build_whisper
+
+  if ! start_app; then
     docker compose logs --tail 30 app || true
     git reset --quiet --keep "$old"
     docker tag "$previous" "$image"
-    if docker compose up -d --no-build --wait app; then
+    if [[ -n "$(image_id "$whisper_previous")" ]]; then docker tag "$whisper_previous" "$whisper_image"; fi
+    if start_app; then
       give_up "${new:0:7} startet nicht. Die App läuft wieder mit ${old:0:7}."
     fi
     give_up "Weder ${new:0:7} noch ${old:0:7} startet. Bitte nachsehen, siehe docs/betrieb.md, Zurückspielen."
   fi
 
   rm -f "$failed_file"
-  # Only our own image from the update before last. A prune would also hit other apps.
-  if [[ -n "$stale" && "$stale" != "$(docker image inspect -f '{{.Id}}' "$previous")" ]]; then
-    docker image rm "$stale" > /dev/null 2>&1 || true
-  fi
+  check_whisper
+  remove_stale "$stale" "$previous" "$image"
+  remove_stale "$whisper_stale" "$whisper_previous" "$whisper_image"
   echo "Fertig: Die App läuft mit ${new:0:7}."
 }
 

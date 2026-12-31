@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
+import { testServices } from './api-helpers.ts';
 import { tempDir, writeFiles } from './helpers.ts';
 
 async function start(t: TestContext) {
@@ -14,7 +15,7 @@ async function start(t: TestContext) {
     'sw.js': '// service worker',
     'assets/app-abc123.js': '// app',
   });
-  const server = createApp({ db, dataDir, clientDir, origin: 'https://mundwerk.test' }).listen(0, '127.0.0.1');
+  const server = createApp({ db, dataDir, clientDir, origin: 'https://mundwerk.test', services: testServices({ db, dataDir }) }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => {
     server.closeAllConnections();

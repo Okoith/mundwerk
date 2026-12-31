@@ -31,7 +31,7 @@ test('menu opens every page, without blocked or external requests', async ({ pag
   }
   // The editor has its own bar instead of the menu.
   await menu.getByRole('link', { name: 'Neu' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neues Rezept');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Erzähl mir dein Rezept');
   await expect(menu).toHaveCount(0);
   expect(problems).toEqual([]);
 });

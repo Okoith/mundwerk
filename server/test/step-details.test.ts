@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { findDurations } from '../../shared/durations.ts';
 import { parseIngredients } from '../../shared/ingredient-list.ts';
-import { createVocabulary, readSteps } from '../../shared/step-details.ts';
+import { createVocabulary, describeSteps, readSteps } from '../../shared/step-details.ts';
 
 const vocabulary = createVocabulary(parseIngredients(readFileSync(new URL('../../daten/zutaten.csv', import.meta.url), 'utf8')));
 
@@ -155,4 +155,18 @@ test('stays fast with the largest recipe and with strange texts', () => {
   findDurations('1 bis '.repeat(330));
   findDurations('9'.repeat(2000));
   assert.ok(performance.now() - start < 1500);
+});
+
+test('what was said about a step comes before what its text lets one assume', () => {
+  const ingredients = [{ name: 'Mehl' }, { name: 'Butter' }, { name: 'Zucker' }];
+  const steps = [
+    { text: 'Alles Trockene mischen.', ingredients: [{ index: 0, share: 0.75 }, { index: 2, share: null }] },
+    { text: 'Butter und Mehl dazugeben.', ingredients: [] },
+  ];
+  assert.deepEqual(describeSteps(ingredients, steps, vocabulary).map((step) => step.ingredients), [
+    [{ index: 0, showAmount: true, share: 0.75 }, { index: 2, showAmount: false, share: 1 }],
+    // How much flour is left for here, nobody knows.
+    [{ index: 1, showAmount: true, share: 1 }, { index: 0, showAmount: false, share: 1 }],
+  ]);
+  assert.equal(describeSteps(ingredients, steps)[0]!.ingredients.length, 2);
 });

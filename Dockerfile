@@ -21,6 +21,8 @@ COPY package.json ./
 COPY --from=dependencies /app/node_modules node_modules
 COPY shared shared
 COPY server server
+# Hints for the speech recognition and for Claude.
+COPY daten daten
 COPY --from=build /app/client/dist client/dist
 # The image brings this user along, it is called "node".
 USER 1000:1000

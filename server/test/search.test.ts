@@ -8,7 +8,7 @@ import { startCleanup } from '../src/cleanup.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
 import { SearchIndex } from '../src/search.ts';
-import { DAY, type Phone, startApi } from './api-helpers.ts';
+import { DAY, type Phone, startApi, testServices } from './api-helpers.ts';
 import { tempDir } from './helpers.ts';
 
 async function kitchen(t: TestContext) {
@@ -117,8 +117,8 @@ test('a database with recipes from step 1.3 keeps them and makes them searchable
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
   t.after(() => db.close());
-  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql']);
-  createApp({ db, dataDir, clientDir: tempDir(t), origin: 'https://mundwerk.test' });
+  assert.deepEqual(applied, ['005-images.sql', '006-search-and-favorites.sql', '007-description.sql', '008-mcp.sql', '009-drafts.sql', '010-tidying.sql']);
+  createApp({ db, dataDir, clientDir: tempDir(t), origin: 'https://mundwerk.test', services: testServices({ db, dataDir }) });
   assert.deepEqual(db.prepare('SELECT title, minutes, cover_image_id FROM recipes').all(), [{ title: 'Käsekuchen', minutes: 60, cover_image_id: null }]);
   assert.deepEqual(db.prepare('SELECT text, image_id FROM steps').all(), [{ text: 'Backen.', image_id: null }]);
   for (const query of ['kuchen', 'griess', 'ärmel']) assert.deepEqual(new SearchIndex(db).find(query), ['r'], query);

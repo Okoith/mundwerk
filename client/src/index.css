@@ -67,3 +67,18 @@
   margin-left: calc(-1 * max(20px, env(safe-area-inset-left)));
   margin-right: calc(-1 * max(20px, env(safe-area-inset-right)));
 }
+
+/* Something is happening, but nobody knows how long it takes. */
+@utility progress-unknown {
+  animation: to-and-fro 1.6s ease-in-out infinite alternate;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes to-and-fro {
+  to {
+    transform: translateX(200%);
+  }
+}

@@ -49,6 +49,7 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
   await page.goto('/');
   await page.getByRole('link', { name: 'Neu', exact: true }).click();
+  await page.getByRole('link', { name: 'Lieber selbst schreiben' }).click();
   await expectUsable(page);
 
   await save(page);
@@ -121,8 +122,8 @@ test('write a recipe, change the portions, edit it', async ({ page }) => {
 test('without recipes the start page leads to the first one', async ({ page }) => {
   await page.route('**/api/recipes', (route) => route.fulfill({ json: [] }));
   await page.goto('/');
-  await page.getByRole('link', { name: 'Erstes Rezept aufschreiben' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neues Rezept');
+  await page.getByRole('link', { name: 'Erstes Rezept erzählen' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Erzähl mir dein Rezept');
 });
 
 test('move steps with the arrows, remove one and get it back', async ({ page }) => {
@@ -193,7 +194,7 @@ test('a drag that the system interrupts changes nothing', async ({ page }) => {
 });
 
 test('unsaved input survives a reload and an expired session, but not discarding', async ({ page, context }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = newTitle();
   await title(page).fill(name);
   await step(page, 1).fill('Mitten im Sa');
@@ -217,7 +218,7 @@ test('unsaved input survives a reload and an expired session, but not discarding
   await page.getByRole('button', { name: 'Abbrechen' }).click();
   await bar(page).getByRole('button', { name: 'Verwerfen' }).click();
   await expect(page).toHaveURL('/');
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await expect(title(page)).toHaveValue('');
   await page.getByRole('button', { name: 'Abbrechen' }).click();
   await expect(page).toHaveURL('/');
@@ -228,7 +229,7 @@ test('another account on the same phone sees neither the input nor an edit butto
   const startPassword = await createUser(page, user);
   const recipe = await createRecipe(page);
   const phone = await otherPhone(browser, page, baseURL!);
-  await phone.goto('/neu');
+  await phone.goto('/neu/schreiben');
   await login(phone, user, startPassword);
   await phone.getByLabel('Neues Passwort', { exact: true }).fill('pfannkuchen-1');
   await phone.getByLabel('Neues Passwort wiederholen', { exact: true }).fill('pfannkuchen-1');
@@ -246,7 +247,7 @@ test('another account on the same phone sees neither the input nor an edit butto
   await phone.getByRole('link', { name: 'Zum Rezept' }).click();
   await expect(phone.getByRole('heading', { level: 1 })).toHaveText(recipe.title);
   await expect(phone.getByRole('link', { name: 'Rezept bearbeiten' })).toHaveCount(0);
-  await phone.goto('/neu');
+  await phone.goto('/neu/schreiben');
   await expect(title(phone)).toHaveValue('Geheimsuppe');
   await phone.context().close();
 });
@@ -272,7 +273,7 @@ test('a conflict keeps the input and lets the person decide', async ({ page }) =
 test('tapping twice and a lost answer still make one recipe', async ({ page }) => {
   const name = newTitle();
   const saved = async () => (await (await page.request.get('/api/recipes')).json()).filter((recipe: { title: string }) => recipe.title.startsWith(name));
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).fill(name);
   // The request arrives, the answer does not.
   await page.route('**/api/recipes/*', async (route) => {
@@ -292,7 +293,7 @@ test('tapping twice and a lost answer still make one recipe', async ({ page }) =
 
 test('input that had been saved before the app was closed does not come back', async ({ page }) => {
   const name = newTitle();
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).fill(name);
   await page.route('**/api/recipes/*', async (route) => {
     await route.fetch();

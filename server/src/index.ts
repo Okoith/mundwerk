@@ -1,27 +1,42 @@
 import { createApp } from './app.ts';
 import { startCleanup } from './cleanup.ts';
-import { config } from './config.ts';
+import { config, readIngredientNames, readWordList } from './config.ts';
 import { openDatabase } from './db.ts';
+import { createServices } from './services.ts';
+import { ElevenLabs, Whisper } from './speech.ts';
 
 const { db, applied } = openDatabase(config.dataDir, config.migrationsDir);
 console.log(applied.length > 0 ? `Migrations applied: ${applied.join(', ')}` : 'Database is up to date');
 
-const stopCleanup = startCleanup({ db, dataDir: config.dataDir });
+const services = createServices({
+  db,
+  dataDir: config.dataDir,
+  transcribers: { whisper: new Whisper(config.whisperUrl), elevenlabs: new ElevenLabs(config.elevenLabsKey) },
+  wordList: readWordList(),
+  claude: config.claude,
+  ingredientNames: readIngredientNames(),
+});
+const stopCleanup = startCleanup({ db, dataDir: config.dataDir, drafts: services.drafts, tidyJobs: services.tidyJobs });
 
 const server = createApp({
   db,
   dataDir: config.dataDir,
   clientDir: config.clientDir,
   origin: config.origin,
+  services,
 }).listen(config.port, config.host, (error) => {
   if (error) throw error;
   console.log(`Mundwerk listens on ${config.host}:${config.port}`);
+  // Not before. An unfinished recording must not keep the app from starting.
+  services.start();
 });
 
 function shutdown() {
   stopCleanup();
+  const isQuiet = services.stop();
   // Closing the database last folds the WAL back into the main file.
-  server.close(() => {
+  server.close(async () => {
+    await isQuiet;
     db.close();
     process.exit(0);
   });

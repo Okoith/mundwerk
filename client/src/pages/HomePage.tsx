@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router';
 import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
+import { OpenDrafts } from '../components/OpenDrafts.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Button, ButtonLink } from '../components/Button.tsx';
 import { UpdateNotice } from '../components/Update.tsx';
@@ -51,12 +52,13 @@ export function HomePage() {
 
       <section className="mx-auto max-w-2xl px-seite pt-5 pb-7">
         <UpdateNotice />
+        <OpenDrafts />
         {!recipes ? (
           <LoadState error={error} onRetry={load} />
         ) : recipes.length > 0 ? (
           <FilteredRecipes recipes={recipes} />
         ) : (
-          <EmptyState title="Noch ist der Teller leer" action={<ButtonLink to="/neu">Erstes Rezept aufschreiben</ButtonLink>}>
+          <EmptyState title="Noch ist der Teller leer" action={<ButtonLink to="/neu">Erstes Rezept erzählen</ButtonLink>}>
             Hier stehen bald eure Rezepte, die neuesten zuerst.
           </EmptyState>
         )}

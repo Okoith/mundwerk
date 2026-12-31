@@ -4,14 +4,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { Database } from 'better-sqlite3';
-import { type RequestHandler, type Request, Router } from 'express';
+import { type Request, type RequestHandler, Router } from 'express';
 import { MAX_PHOTO_SIZE, UNUSED_IMAGE_DAYS } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import { oneAtATime } from './heavy.ts';
 import { imagesPath, uploadsPath } from './paths.ts';
+import { readHead, receive } from './receive.ts';
 import type { User } from './users.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+const PHOTO = {
+  maxSize: MAX_PHOTO_SIZE,
+  tooLarge: 'Das Foto ist zu groß. Höchstens 15 MB gehen.',
+  empty: 'Das Foto kam leer an. Versuch es noch einmal.',
+};
 
 const FILE_NAME = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(-klein)?\.webp$/;
 
@@ -22,16 +28,8 @@ const run = promisify(execFile);
 
 const smallName = (file: string) => file.replace(/\.webp$/, '-klein.webp');
 
-/** Looks at the content, a file name can say anything. */
 function checkType(file: string): void {
-  const head = Buffer.alloc(12);
-  const descriptor = fs.openSync(file, 'r');
-  try {
-    fs.readSync(descriptor, head, 0, head.length, 0);
-  } finally {
-    fs.closeSync(descriptor);
-  }
-  const text = head.toString('latin1');
+  const text = readHead(file);
   if (text.startsWith('\xff\xd8\xff') || text.startsWith('\x89PNG\r\n\x1a\n') || /^RIFF.{4}WEBP$/s.test(text)) return;
   if (text.slice(4, 8) === 'ftyp') {
     throw new HttpError(415, 'Dieses Foto ist im Format HEIC, das geht hier nicht. Stell die Kamera auf JPG oder nimm ein anderes Foto.');
@@ -80,7 +78,7 @@ export class Images {
     const upload = path.join(this.#uploads, randomUUID());
     const [full, small] = [`${upload}-full`, `${upload}-small`];
     try {
-      if (!(await receive(req, upload))) return undefined;
+      if (!(await receive(req, upload, PHOTO))) return undefined;
       return await oneAtATime(async () => {
         if (req.socket.destroyed) return undefined;
         await convert(upload, full, small);
@@ -146,28 +144,6 @@ export class Images {
       if (fs.statSync(file).mtimeMs < now - DAY) fs.rmSync(file);
     }
   }
-}
-
-/** Writes the body to disk, so that waiting photos take no memory. False if it was cut off. */
-async function receive(req: Request, file: string): Promise<boolean> {
-  let size = 0;
-  const handle = await fs.promises.open(file, 'wx');
-  try {
-    // Reads on after the limit, otherwise the answer would not arrive. Not forever though.
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size <= MAX_PHOTO_SIZE) await handle.writeFile(chunk);
-      else if (size > 2 * MAX_PHOTO_SIZE) break;
-    }
-  } catch (error) {
-    if (!req.complete) return false;
-    throw error;
-  } finally {
-    await handle.close();
-  }
-  if (size > MAX_PHOTO_SIZE) throw new HttpError(413, 'Das Foto ist zu groß. Höchstens 15 MB gehen.');
-  if (size === 0) throw new HttpError(400, 'Das Foto kam leer an. Versuch es noch einmal.');
-  return true;
 }
 
 /** Delivers the files below /media. */

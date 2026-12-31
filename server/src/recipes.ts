@@ -5,7 +5,7 @@ import {
   type Recipe,
   type RecipeContent,
   type RecipeSummary,
-  type Step,
+  type StepIngredient,
   TRASH_DAYS,
   type TrashedRecipe,
   sameContent,
@@ -213,8 +213,15 @@ export class Recipes {
   }
 
   /** What an app that does not know these fields yet would throw away by saving. */
-  richParts(id: string): { hasImages: boolean; hasDescription: boolean } {
-    return { hasImages: this.#usedImages(id).size > 0, hasDescription: Boolean(this.#row(id)?.description) };
+  richParts(id: string): { hasImages: boolean; hasDescription: boolean; hasStepIngredients: boolean } {
+    return {
+      hasImages: this.#usedImages(id).size > 0,
+      hasDescription: Boolean(this.#row(id)?.description),
+      hasStepIngredients:
+        this.#db
+          .prepare('SELECT 1 FROM step_ingredients JOIN steps ON steps.id = step_id WHERE recipe_id = ?')
+          .get(id) !== undefined,
+    };
   }
 
   #usedImages(id: string): Set<string> {
@@ -266,8 +273,14 @@ export class Recipes {
         .all(row.id)
         .map(({ amount, unit, entered_unit, name }) => ({ ...fromBase({ amount, unit }, entered_unit), name })),
       steps: this.#db
-        .prepare<[string], Step>('SELECT text, image_id AS imageId FROM steps WHERE recipe_id = ? ORDER BY position')
-        .all(row.id),
+        .prepare<[string], { text: string; imageId: string | null; ingredients: string }>(
+          `SELECT text, image_id AS imageId, (
+             SELECT json_group_array(json_object('index', ingredients.position, 'share', share) ORDER BY step_ingredients.position)
+             FROM step_ingredients JOIN ingredients ON ingredients.id = ingredient_id WHERE step_id = steps.id
+           ) AS ingredients FROM steps WHERE recipe_id = ? ORDER BY position`,
+        )
+        .all(row.id)
+        .map((step) => ({ ...step, ingredients: JSON.parse(step.ingredients) as StepIngredient[] })),
     };
   }
 
@@ -278,12 +291,18 @@ export class Recipes {
     const addIngredient = this.#db.prepare(
       'INSERT INTO ingredients (id, recipe_id, position, amount, unit, entered_unit, name) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
+    const ingredientIds = ingredients.map(() => randomUUID());
     ingredients.forEach((ingredient, position) => {
       const { amount, unit } = toBase(ingredient);
-      addIngredient.run(randomUUID(), id, position, amount, unit, ingredient.unit, ingredient.name);
+      addIngredient.run(ingredientIds[position], id, position, amount, unit, ingredient.unit, ingredient.name);
     });
     const addStep = this.#db.prepare('INSERT INTO steps (id, recipe_id, position, text, image_id) VALUES (?, ?, ?, ?, ?)');
-    steps.forEach(({ text, imageId }, position) => addStep.run(randomUUID(), id, position, text, imageId));
+    const assign = this.#db.prepare('INSERT INTO step_ingredients (step_id, ingredient_id, position, share) VALUES (?, ?, ?, ?)');
+    steps.forEach((step, position) => {
+      const stepId = randomUUID();
+      addStep.run(stepId, id, position, step.text, step.imageId);
+      step.ingredients.forEach(({ index, share }, place) => assign.run(stepId, ingredientIds[index], place, share));
+    });
     for (const name of tags) {
       // An existing category keeps the spelling it was created with.
       this.#db

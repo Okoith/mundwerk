@@ -1,3 +1,4 @@
+import type { Question } from '../../../shared/draft.ts';
 import { type RecipeContent, describeOrigin, sameContent } from '../../../shared/recipe.ts';
 import { type Form, emptyForm, photosOf, readForm } from './form.ts';
 
@@ -12,6 +13,10 @@ export interface Draft {
    * worked and nobody else changed anything.
    */
   sent: RecipeContent[];
+  /** What Claude still wants to know, see Questions.tsx. */
+  questions: Question[];
+  /** The request to tidy up that is running or waits for an answer. */
+  tidyId: string | null;
 }
 
 export interface DraftStore {
@@ -42,8 +47,8 @@ export function draftStore(userId: string, recipe: string): DraftStore {
         // An older version of the app may not have known all fields.
         const { origin, ...known } = draft.form as Form & { origin?: string };
         const form = { ...emptyForm(), ...known, description: known.description ?? describeOrigin(origin) };
-        const steps = form.steps.map((step) => ({ ...step, photo: step.photo ?? null }));
-        return { ...draft, form: { ...form, steps }, sent: draft.sent ?? [] };
+        const steps = form.steps.map((step) => ({ ...step, photo: step.photo ?? null, ingredients: step.ingredients ?? [], quote: step.quote ?? null }));
+        return { ...draft, form: { ...form, steps }, sent: draft.sent ?? [], questions: draft.questions ?? [], tidyId: draft.tidyId ?? null };
       } catch {
         return null;
       }

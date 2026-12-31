@@ -82,7 +82,7 @@ async function countLoads(page: Page) {
 }
 
 test('search, load and restart, with the login and unsaved input kept', async ({ page, server }) => {
-  await openOld(page, server, '/neu');
+  await openOld(page, server, '/neu/schreiben');
   await page.getByLabel('Name', { exact: true }).fill('Halbfertige Suppe');
   await page.goto(`${server.url}/konto`);
   await expect(shown(page)).toContainText(old);
@@ -97,6 +97,7 @@ test('search, load and restart, with the login and unsaved input kept', async ({
   await search(page).click();
   await expect(shown(page).getByRole('status')).toHaveText('Du hast die neueste Version.');
   await page.goto(`${server.url}/neu`);
+  await page.getByRole('link', { name: 'Angefangenes Rezept weiterschreiben' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Halbfertige Suppe');
 });
 
@@ -160,7 +161,8 @@ test('a download that hangs does not block the app', async ({ page, server }) =>
   await page.clock.fastForward(61_000);
   await expect(shown(page).getByRole('status')).toContainText('Das dauert gerade zu lange');
   await expect(search(page)).toBeEnabled();
-  await page.getByRole('link', { name: 'Neu' }).click();
+  await page.getByRole('link', { name: 'Neu', exact: true }).click();
+  await page.getByRole('link', { name: 'Lieber selbst schreiben' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neues Rezept');
 });
 
@@ -185,6 +187,7 @@ test('coming back finds a new version, at most once an hour, and nothing reloads
   expect(await count()).toBe(0);
   await page.clock.fastForward('02:00');
   await page.getByRole('link', { name: 'Neu', exact: true }).click();
+  await page.getByRole('link', { name: 'Lieber selbst schreiben' }).click();
   await comeBack();
   await comeBack();
   expect(await count()).toBe(1);
@@ -211,7 +214,8 @@ test('whoever leaves the page during the download is not interrupted', async ({ 
   server.files = 'hold';
   await search(page).click();
   await expect(shown(page).getByRole('status')).toHaveText('Die neue Version wird geladen …');
-  await page.getByRole('link', { name: 'Neu' }).click();
+  await page.getByRole('link', { name: 'Neu', exact: true }).click();
+  await page.getByRole('link', { name: 'Lieber selbst schreiben' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Mitten im Tippen');
   server.release();
   await expect.poll(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting))).toBe(true);

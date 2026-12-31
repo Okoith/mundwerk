@@ -46,7 +46,7 @@ async function holdUploads(page: Page) {
 test('add photos, save while they are on their way, replace and remove them', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = newTitle();
   await title(page).fill(name);
   await page.getByLabel('Schritt 1', { exact: true }).fill('Tomaten schneiden.');
@@ -95,7 +95,7 @@ test('add photos, save while they are on their way, replace and remove them', as
 });
 
 test('a photo without a network survives closing the app and is uploaded later', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = newTitle();
   await title(page).fill(name);
   await page.route('**/api/images', (route) => route.abort());
@@ -124,7 +124,7 @@ test('a photo counts at once, even if the phone is slow to store it', async ({ p
   await page.addInitScript(() => {
     IDBFactory.prototype.open = () => ({}) as IDBOpenDBRequest;
   });
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = newTitle();
   await title(page).fill(name);
   await pick(page, 'Titelbild auswählen');
@@ -134,7 +134,7 @@ test('a photo counts at once, even if the phone is slow to store it', async ({ p
 });
 
 test('an upload that was interrupted goes on by itself after opening the app again', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).fill(newTitle());
   await holdUploads(page);
   await pick(page, 'Titelbild auswählen');
@@ -146,7 +146,7 @@ test('an upload that was interrupted goes on by itself after opening the app aga
 });
 
 test('cancel an upload', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = newTitle();
   await title(page).fill(name);
   await holdUploads(page);
@@ -158,7 +158,7 @@ test('cancel an upload', async ({ page }) => {
 });
 
 test('a file that is no photo is explained', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).fill(newTitle());
   await pick(page, 'Titelbild auswählen', file(Buffer.from('kein Bild'.repeat(20))));
   await expect(alert(page)).toHaveText('Diese Datei ist kein Foto. Es gehen JPG, PNG und WebP.');
@@ -167,7 +167,7 @@ test('a file that is no photo is explained', async ({ page }) => {
 });
 
 test('photos over 15 MB are made smaller on the phone', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).fill(newTitle());
   await pick(page, 'Titelbild auswählen', file(Buffer.concat([tomato, Buffer.alloc(16 * 1024 * 1024)])));
   await expect(page.getByRole('button', { name: 'Titelbild ersetzen' })).toBeVisible();
@@ -177,7 +177,7 @@ test('photos over 15 MB are made smaller on the phone', async ({ page }) => {
 test.describe('on Android', () => {
   test.use({ userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' });
   test('the camera has a button of its own', async ({ page }) => {
-    await page.goto('/neu');
+    await page.goto('/neu/schreiben');
     await expect(page.getByRole('button', { name: 'Titelbild auswählen, mit der Kamera' })).toBeVisible();
     await expect(page.locator('[data-field=cover] input[capture=environment]')).toHaveCount(1);
     await pick(page, 'Titelbild auswählen, mit der Kamera');

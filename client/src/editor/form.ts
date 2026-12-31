@@ -19,6 +19,10 @@ export interface StepRow {
   key: string;
   text: string;
   photo: Photo | null;
+  /** Keys of ingredient rows, so the link survives when rows move or get another name. */
+  ingredients: { key: string; share: number | null }[];
+  /** What was said, word for word. Only for a recipe that was told. */
+  quote: string | null;
 }
 
 /** What is in the fields, valid or not. */
@@ -35,7 +39,7 @@ export interface Form {
 
 export const newKey = () => crypto.randomUUID();
 export const newIngredient = (): IngredientRow => ({ key: newKey(), amount: '', unit: 'g', name: '' });
-export const newStep = (): StepRow => ({ key: newKey(), text: '', photo: null });
+export const newStep = (): StepRow => ({ key: newKey(), text: '', photo: null, ingredients: [], quote: null });
 
 const savedPhoto = (imageId: string | null): Photo | null => (imageId ? { key: newKey(), imageId } : null);
 
@@ -50,19 +54,29 @@ export const emptyForm = (): Form => ({
   steps: [newStep()],
 });
 
-export const toForm = (recipe: RecipeContent): Form => ({
-  title: recipe.title,
-  description: recipe.description,
-  minutes: recipe.minutes === null ? '' : String(recipe.minutes),
-  portions: recipe.basePortions,
-  tags: recipe.tags,
-  cover: savedPhoto(recipe.coverImageId),
-  ingredients: recipe.ingredients.map(({ amount, unit, name }) => ({ key: newKey(), amount: amountText(amount), unit, name })),
-  steps: recipe.steps.map(({ text, imageId }) => ({ key: newKey(), text, photo: savedPhoto(imageId) })),
-});
+export function toForm(recipe: RecipeContent, quotes: (string | null)[] = []): Form {
+  const ingredients = recipe.ingredients.map(({ amount, unit, name }) => ({ key: newKey(), amount: amountText(amount), unit, name }));
+  return {
+    title: recipe.title,
+    description: recipe.description,
+    minutes: recipe.minutes === null ? '' : String(recipe.minutes),
+    portions: recipe.basePortions,
+    tags: recipe.tags,
+    cover: savedPhoto(recipe.coverImageId),
+    ingredients,
+    steps: recipe.steps.map((step, position) => ({
+      key: newKey(),
+      text: step.text,
+      photo: savedPhoto(step.imageId),
+      ingredients: step.ingredients.map(({ index, share }) => ({ key: ingredients[index]!.key, share })),
+      quote: quotes[position] ?? null,
+    })),
+  };
+}
 
 /** Throws an InputError that names the field to look at. */
-export function readForm(form: Form): RecipeContent {
+export function readForm(form: Form, options?: { needsTitle: boolean }): RecipeContent {
+  const places = new Map(form.ingredients.map(({ key }, index) => [key, index]));
   const ingredients = form.ingredients.map(({ amount, unit, name }, index) => {
     try {
       return { amount: parseAmount(amount), unit, name };
@@ -74,7 +88,7 @@ export function readForm(form: Form): RecipeContent {
   if (minutes && !/^\d+$/.test(minutes)) {
     throw new InputError('minutes', 'Schreib die Dauer als ganze Zahl in Minuten, zum Beispiel 90.');
   }
-  return parseRecipe({
+  const recipe = {
     title: form.title,
     description: form.description,
     minutes: minutes ? Number(minutes) : null,
@@ -82,8 +96,14 @@ export function readForm(form: Form): RecipeContent {
     tags: form.tags,
     coverImageId: form.cover?.imageId ?? null,
     ingredients,
-    steps: form.steps.map(({ text, photo }) => ({ text, imageId: photo?.imageId ?? null })),
-  });
+    steps: form.steps.map((step) => ({
+      text: step.text,
+      imageId: step.photo?.imageId ?? null,
+      // What was removed from the list is gone here as well.
+      ingredients: step.ingredients.flatMap(({ key, share }) => (places.has(key) ? [{ index: places.get(key)!, share }] : [])),
+    })),
+  };
+  return parseRecipe(recipe, options);
 }
 
 /** Every photo in the form, wherever it belongs. */
@@ -97,7 +117,9 @@ export function sameForm(a: Form, b: Form): boolean {
     JSON.stringify([
       [rest.title, rest.description, rest.minutes, rest.portions, rest.tags, photoName(rest.cover)],
       ingredients.filter(({ amount, name }) => amount || name).map(({ amount, unit, name }) => [amount, unit, name]),
-      steps.filter(({ text, photo }) => text || photo).map(({ text, photo }) => [text, photoName(photo)]),
+      steps
+        .filter(({ text, photo }) => text || photo)
+        .map((step) => [step.text, photoName(step.photo), step.ingredients.map(({ key, share }) => [ingredients.findIndex((row) => row.key === key), share])]),
     ]);
   return comparable(a) === comparable(b);
 }

@@ -3,13 +3,15 @@ import { flushSync } from 'react-dom';
 import { LIMITS } from '../../../shared/recipe.ts';
 import { CrossIcon, DownIcon, GripIcon, UpIcon } from '../components/icons.tsx';
 import { startDragSort } from './dragSort.ts';
-import type { StepRow } from './form.ts';
+import type { IngredientRow, StepRow } from './form.ts';
 import { GrowingText } from '../components/GrowingText.tsx';
 import { PhotoView, PickButtons } from './PhotoField.tsx';
 import type { Uploads } from './usePhotoUploads.ts';
 
 interface StepRowsProps {
   rows: StepRow[];
+  /** To say what belongs to a step. */
+  ingredients: IngredientRow[];
   onChange(rows: StepRow[]): void;
   onRemove(index: number): void;
   uploads: Uploads;
@@ -17,7 +19,7 @@ interface StepRowsProps {
   onRemovePhoto(key: string): void;
 }
 
-export function StepRows({ rows, onChange, onRemove, uploads, onPickPhoto, onRemovePhoto }: StepRowsProps) {
+export function StepRows({ rows, ingredients, onChange, onRemove, uploads, onPickPhoto, onRemovePhoto }: StepRowsProps) {
   const list = useRef<HTMLOListElement>(null);
   const [moved, setMoved] = useState('');
 
@@ -45,8 +47,13 @@ export function StepRows({ rows, onChange, onRemove, uploads, onPickPhoto, onRem
         {moved}
       </p>
       <ol ref={list} className="relative flex flex-col gap-4.5 empty:hidden">
-        {rows.map(({ key, text, photo }, index) => {
+        {rows.map((row, index) => {
+          const { key, text, photo, quote } = row;
           const label = `Schritt ${index + 1}`;
+          const needs = row.ingredients.flatMap((need) => {
+            const name = ingredients.find((ingredient) => ingredient.key === need.key)?.name.trim();
+            return name ? [need.share === null || need.share === 1 ? name : `${name} (${Math.round(need.share * 100)} %)`] : [];
+          });
           return (
             <li
               key={key}
@@ -104,13 +111,22 @@ export function StepRows({ rows, onChange, onRemove, uploads, onPickPhoto, onRem
                   />
                 </div>
               )}
+              {quote && (
+                <blockquote className="mt-1.5 mb-1 rounded-xl bg-salbei px-3 py-2 text-[15px] wrap-anywhere text-oliv-dunkel">
+                  <span className="sr-only">Das hast du gesagt: </span>„{quote}“
+                </blockquote>
+              )}
               <GrowingText
                 aria-label={label}
                 maxLength={LIMITS.stepText}
                 placeholder="Was passiert in diesem Schritt?"
                 value={text}
-                onChange={(event) => onChange(rows.map((row) => (row.key === key ? { ...row, text: event.target.value } : row)))}
+                onChange={(event) => 
+                  // What was assigned belonged to the old text. The new one is searched again, see step-details.ts.
+                  onChange(rows.map((other) => (other.key === key ? { ...other, text: event.target.value, ingredients: [] } : other)))
+                }
               />
+              {needs.length > 0 && <p className="mt-1.5 text-[15px] wrap-anywhere text-braun-leise">Dafür: {needs.join(', ')}</p>}
               {!photo && (
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   <PickButtons label={`Foto zu ${label} hinzufügen`} text="Foto hinzufügen" onPick={(file) => onPickPhoto(key, file)} />

@@ -1,13 +1,16 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
+import type { Question } from '../../../shared/draft.ts';
 import { type InputError, LIMITS, type Recipe, type RecipeContent, sameContent } from '../../../shared/recipe.ts';
 import { ApiError, request } from '../api.ts';
 import { Button } from '../components/Button.tsx';
+import { BackIcon } from '../components/icons.tsx';
 import { FormError, TextArea, TextField } from '../components/fields.tsx';
 import { PortionStepper, portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useKeyboardOpen } from '../keyboard.ts';
+import { useSession } from '../session.tsx';
 import { useAction } from '../useAction.ts';
 import type { Draft, DraftStore } from './draft.ts';
 import {
@@ -21,10 +24,13 @@ import {
   photosOf,
   readForm,
   sameForm,
+  toForm,
 } from './form.ts';
 import { IngredientRows } from './IngredientRows.tsx';
 import { CoverField } from './PhotoField.tsx';
+import { Questions } from './Questions.tsx';
 import { StepRows } from './StepRows.tsx';
+import { Tidy } from './Tidy.tsx';
 import { TagPicker } from './TagPicker.tsx';
 import { usePhotoUploads } from './usePhotoUploads.ts';
 
@@ -32,26 +38,30 @@ interface EditorProps {
   title: string;
   hint: string;
   /** What the fields start with, and what "unchanged" means. */
-  start: Pick<Draft, 'id' | 'baseVersion' | 'form'>;
+  start: Pick<Draft, 'id' | 'baseVersion' | 'form'> & Partial<Pick<Draft, 'questions'>>;
   store: DraftStore;
   /** Where cancelling leads to. */
   exit: string;
   savedText: string;
   discardText: string;
   canDelete?: boolean;
+  /** Only for a recipe that was told: removes the draft and its recording on the server. */
+  onDiscardDraft?: (() => Promise<void>) | undefined;
   /** Field whose photo the person came for, "cover" or "step-1". */
   photoPlace?: string | undefined;
 }
 
-type Question =
-  | { kind: 'discard' | 'delete' | 'gone' }
+type Decision =
+  | { kind: 'discard' | 'delete' | 'gone' | 'retell' }
   /** Someone else saved in the meantime. */
   | { kind: 'conflict'; current: Recipe };
 
 type Removed =
   | { list: 'ingredients'; label: string; index: number; row: IngredientRow }
   | { list: 'steps'; label: string; index: number; row: StepRow }
-  | { list: 'photos'; label: string; place: string; photo: Photo };
+  | { list: 'photos'; label: string; place: string; photo: Photo }
+  /** Everything, from before a proposal was accepted. */
+  | { list: 'tidied'; form: Form };
 
 /** Where the cover belongs. The photo of a step belongs to the key of that step. */
 export const COVER = 'cover';
@@ -60,17 +70,22 @@ export const COVER = 'cover';
  * The one editor for every way to a recipe. It knows nothing about where the content
  * comes from: that is up to "start" and "store".
  */
-export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, photoPlace }: EditorProps) {
+export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, onDiscardDraft, photoPlace }: EditorProps) {
   const [restored] = useState(() => store.load());
   // Outside of React's state, because saving must see the very last keystroke.
-  const draft = useRef<Draft>(restored ?? { ...start, sent: [] });
+  const draft = useRef<Draft>(restored ?? { questions: [], ...start, sent: [], tidyId: null });
   const [form, setForm] = useState(draft.current.form);
+  const [questions, setQuestions] = useState(draft.current.questions);
+  const [tidyId, setTidyId] = useState(draft.current.tidyId);
+  /** The proposal is there and waits to be looked at. */
+  const [isTidied, setTidied] = useState(false);
+  const { canTidy } = useSession();
   const [notice, setNotice] = useState(restored ? 'Deine Eingaben vom letzten Mal sind noch da.' : '');
   const [stored, setStored] = useState(true);
   const [photosStored, setPhotosStored] = useState(true);
   /** "Speichern" was tapped while photos were still on their way. */
   const [waiting, setWaiting] = useState(false);
-  const [question, setQuestion] = useState<Question>();
+  const [question, setQuestion] = useState<Decision>();
   const [wrongField, setWrongField] = useState('');
   const [removed, setRemoved] = useState<Removed>();
   const { busy, error, setError, run } = useAction();
@@ -101,7 +116,100 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
     setError('');
     keep({ form: next });
     // Typed and taken back again. Nothing is left that would be worth keeping.
+    if (!isDirty() && draft.current.sent.length === 0 && !draft.current.tidyId) store.clear();
+    // Getting everything back would now take away what was typed since.
+    setRemoved((current) => (current?.list === 'tidied' ? undefined : current));
+  }
+
+  function answer(question: Question) {
+    const left = draft.current.questions.filter((other) => other !== question);
+    setQuestions(left);
+    keep({ questions: left });
+  }
+
+  function showField(question: Question) {
+    if (question.kind === 'title') focusField('title');
+    if (question.kind === 'portions') {
+      const box = content.current?.querySelector('[data-field="portions"]');
+      box?.scrollIntoView({ block: 'center' });
+      box?.querySelector('button')?.focus({ preventScroll: true });
+    }
+    if (question.kind === 'amounts') {
+      const index = draft.current.form.ingredients.findIndex(({ name, amount }) => !amount && question.names.includes(name));
+      if (index >= 0) focusField(`ingredient-${index}`);
+    }
+  }
+
+  /** Puts back the word that was heard, wherever the other one was used. */
+  function restoreHeard({ heard, understood }: { heard: string; understood: string }) {
+    const pattern = new RegExp(`(?<!\\p{L})${understood.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'giu');
+    const back = (text: string) => text.replace(pattern, () => heard);
+    const { title, description, ingredients, steps } = draft.current.form;
+    change({
+      title: back(title).slice(0, LIMITS.title),
+      description: back(description).slice(0, LIMITS.description),
+      ingredients: ingredients.map((row) => ({ ...row, name: back(row.name).slice(0, LIMITS.ingredientName) })),
+      steps: steps.map((row) => ({ ...row, text: back(row.text).slice(0, LIMITS.stepText) })),
+    });
+  }
+
+  function readCurrent(): RecipeContent | null {
+    try {
+      return readForm(form, { needsTitle: false });
+    } catch {
+      return null;
+    }
+  }
+
+  function forgetTidy() {
+    const { tidyId: id } = draft.current;
+    setTidyId(null);
+    setTidied(false);
+    if (!id) return;
+    keep({ tidyId: null });
     if (!isDirty() && draft.current.sent.length === 0) store.clear();
+    // Nobody waits for this. What stays behind disappears by itself after a week.
+    request('DELETE', `/tidy/${id}`).catch(() => {});
+  }
+
+  function tidyUp() {
+    forgetTidy();
+    setError('');
+    setWrongField('');
+    let recipe: RecipeContent;
+    try {
+      recipe = readForm(draft.current.form, { needsTitle: false });
+    } catch (reason) {
+      const { field, message } = reason as InputError;
+      setError(message);
+      setWrongField(field);
+      focusField(field);
+      return;
+    }
+    if (photosOf(draft.current.form).some(({ imageId }) => !imageId)) {
+      return setError('Ein Foto ist noch nicht hochgeladen. Warte einen Moment, dann geht das Aufräumen.');
+    }
+    const id = newKey();
+    const send = () => request('PUT', `/tidy/${id}`, { recipe });
+    void run(async () => {
+      // Noted before sending: the app may be closed before the answer arrives.
+      keep({ tidyId: id });
+      try {
+        // It may have arrived although the answer got lost. The same id makes sure that it is paid once.
+        await send().catch((reason) => (reason instanceof ApiError ? Promise.reject(reason) : send()));
+        setTidyId(id);
+      } catch (reason) {
+        forgetTidy();
+        throw reason;
+      }
+    });
+  }
+
+  function acceptTidied(recipe: RecipeContent) {
+    const before = draft.current.form;
+    forgetTidy();
+    change(toForm(recipe));
+    setRemoved({ list: 'tidied', form: before });
   }
 
   const uploads = usePhotoUploads(photosOf(form), (key, imageId) => {
@@ -154,6 +262,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
 
   function leave(to: string, message?: string) {
     uploads.forget();
+    forgetTidy();
     store.clear();
     void navigate(to, { replace: true });
     if (message) toast(message);
@@ -229,6 +338,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
     });
   }
 
+  function discardDraft(to: string, message?: string) {
+    setQuestion(undefined);
+    void run(async () => {
+      await onDiscardDraft!();
+      leave(to, message);
+    });
+  }
+
   function add(list: 'ingredients' | 'steps') {
     const count = draft.current.form[list].length;
     flushSync(() => {
@@ -242,7 +359,8 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
 
   function undoRemoval() {
     if (!removed) return;
-    if (removed.list === 'photos') setPhoto(removed.place, removed.photo);
+    if (removed.list === 'tidied') change(removed.form);
+    else if (removed.list === 'photos') setPhoto(removed.place, removed.photo);
     else if (removed.list === 'steps') change({ steps: draft.current.form.steps.toSpliced(removed.index, 0, removed.row) });
     else change({ ingredients: draft.current.form.ingredients.toSpliced(removed.index, 0, removed.row) });
     setRemoved(undefined);
@@ -254,6 +372,13 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
       {/* What is typed while saving would be lost, so nothing can be typed. */}
       <main ref={content} inert={busy} className="relative min-h-0 flex-1 scroll-py-4 overflow-y-auto">
         <div className="mx-auto max-w-2xl px-seite pt-[max(26px,env(safe-area-inset-top))] pb-7">
+          {onDiscardDraft && (
+            // What was changed stays on the phone, the draft waits on the start page.
+            <Link to={exit} className="-mt-3 mb-1 -ml-1.5 inline-flex min-h-11 items-center gap-1 pr-3 font-bold text-oliv">
+              <BackIcon size={22} />
+              Später prüfen
+            </Link>
+          )}
           <h1 className="text-[31px] leading-[1.1]">{title}</h1>
           <p className="mt-2 mb-4.5 text-braun-leise">{hint}</p>
           {notice && (
@@ -314,7 +439,7 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                 value={form.minutes}
                 onChange={(event) => change({ minutes: event.target.value })}
               />
-              <div role="group" aria-labelledby="portionen">
+              <div role="group" aria-labelledby="portionen" data-field="portions">
                 <p id="portionen" className="mb-1.5 text-[15px] font-bold">
                   Portionen
                 </p>
@@ -324,6 +449,17 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               </div>
             </div>
             <TagPicker selected={form.tags} onChange={(tags) => change({ tags })} />
+            <Questions
+              questions={questions}
+              title={form.title}
+              portions={form.portions}
+              onDone={answer}
+              onShow={showField}
+              onHeard={(question) => {
+                answer(question);
+                restoreHeard(question);
+              }}
+            />
           </div>
 
           <h2 className="mt-7 mb-2.5 text-[22px]">Zutaten für {portionsText(form.portions)}</h2>
@@ -339,9 +475,13 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
           {form.ingredients.length < LIMITS.ingredients && <AddButton onClick={() => add('ingredients')}>+ Zutat</AddButton>}
 
           <h2 className="mt-7 mb-1 text-[22px]">Schritte</h2>
-          <p className="mb-3.5 text-[15px] text-braun-leise">Am Punktegriff ziehen oder mit den Pfeilen verschieben.</p>
+          <p className="mb-3.5 text-[15px] text-braun-leise">
+            {form.steps.some(({ quote }) => quote) && 'Oben, was du gesagt hast. Darunter, was daraus wurde. '}
+            Am Punktegriff ziehen oder mit den Pfeilen verschieben.
+          </p>
           <StepRows
             rows={form.steps}
+            ingredients={form.ingredients}
             uploads={uploads}
             onPickPhoto={(key, file) => void pickPhoto(key, file)}
             onRemovePhoto={removePhoto}
@@ -354,6 +494,32 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
           />
           {form.steps.length < LIMITS.steps && <AddButton onClick={() => add('steps')}>+ Schritt</AddButton>}
 
+          {tidyId ? (
+            <div data-field="tidy" className="mt-7">
+              <Tidy
+                key={tidyId}
+                id={tidyId}
+                current={readCurrent()}
+                onReady={() => setTidied(true)}
+                onAccept={acceptTidied}
+                onDrop={forgetTidy}
+                onAgain={tidyUp}
+              />
+            </div>
+          ) : (
+            canTidy &&
+            (form.ingredients.some(({ name }) => name.trim()) || form.steps.some(({ text }) => text.trim())) && (
+              <div className="mt-7">
+                <Button look="secondary" disabled={busy} onClick={tidyUp}>
+                  Aufräumen
+                </Button>
+                <p className="mt-1.5 text-[15px] text-braun-leise">
+                  Claude verbessert Schreibfehler und ordnet Zutaten und Schritte. Du siehst den Vorschlag, bevor sich etwas ändert.
+                </p>
+              </div>
+            )
+          )}
+
           {canDelete && (
             <button
               type="button"
@@ -363,12 +529,24 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               Rezept löschen
             </button>
           )}
+          {onDiscardDraft && (
+            <button
+              type="button"
+              onClick={() => setQuestion({ kind: 'discard' })}
+              className="mt-4.5 min-h-12.5 w-full cursor-pointer font-bold text-rot underline"
+            >
+              Entwurf verwerfen
+            </button>
+          )}
         </div>
       </main>
 
       {question ? (
         <QuestionBar text={questionText(question, discardText)} onStay={() => setQuestion(undefined)}>
-          {question.kind === 'discard' && <AnswerButton onClick={() => leave(exit)}>Verwerfen</AnswerButton>}
+          {question.kind === 'discard' && (
+            <AnswerButton onClick={() => (onDiscardDraft ? discardDraft(exit, 'Entwurf verworfen.') : leave(exit))}>Verwerfen</AnswerButton>
+          )}
+          {question.kind === 'retell' && <AnswerButton onClick={() => discardDraft('/neu')}>Neu erzählen</AnswerButton>}
           {question.kind === 'delete' && <AnswerButton onClick={remove}>Löschen</AnswerButton>}
           {question.kind === 'gone' && (
             <AnswerButton
@@ -407,9 +585,24 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               className={`mx-auto max-w-2xl px-seite ${isKeyboardOpen ? 'py-1.5' : 'pt-3 pb-[max(12px,env(safe-area-inset-bottom))] [@container(max-height:360px)]:py-1.5'}`}
             >
               <div className={`empty:hidden ${isKeyboardOpen ? '' : 'mb-2'}`}>{error && <FormError message={error} />}</div>
+              {isTidied && !isKeyboardOpen && (
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <span role="status">Fertig aufgeräumt.</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTidied(false);
+                      content.current?.querySelector('[data-field="tidy"]')?.scrollIntoView({ block: 'start' });
+                    }}
+                    className="min-h-11 cursor-pointer px-2 font-extrabold text-oliv underline"
+                  >
+                    Ansehen
+                  </button>
+                </div>
+              )}
               {removed && (
                 <div className="mb-1 flex items-center justify-between gap-3">
-                  <span role="status">{removed.label} entfernt.</span>
+                  <span role="status">{removed.list === 'tidied' ? 'Vorschlag übernommen.' : `${removed.label} entfernt.`}</span>
                   <button type="button" onClick={undoRemoval} className="min-h-11 cursor-pointer px-2 font-extrabold text-oliv underline">
                     Zurückholen
                   </button>
@@ -425,11 +618,12 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                     disabled={busy}
                     onClick={() => {
                       setWaiting(false);
-                      if (isDirty()) setQuestion({ kind: 'discard' });
+                      if (onDiscardDraft) setQuestion({ kind: 'retell' });
+                      else if (isDirty()) setQuestion({ kind: 'discard' });
                       else leave(exit);
                     }}
                   >
-                    Abbrechen
+                    {onDiscardDraft ? 'Neu erzählen' : 'Abbrechen'}
                   </Button>
                   <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
                     {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
@@ -444,10 +638,12 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
   );
 }
 
-function questionText(question: Question, discardText: string): string {
+function questionText(question: Decision, discardText: string): string {
   switch (question.kind) {
     case 'discard':
       return discardText;
+    case 'retell':
+      return 'Neu erzählen? Dieser Entwurf wird dann mit der Aufnahme verworfen.';
     case 'delete':
       return 'Rezept für alle löschen?';
     case 'gone':

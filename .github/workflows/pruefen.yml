@@ -33,7 +33,11 @@ jobs:
   container:
     name: Container, Backup und Zurückspielen
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      # 75 MB instead of 1.6 GB. The real model is only for the server.
+      WHISPER_MODEL: Systran/faster-whisper-tiny
+      WHISPER_REVISION: d90ca5fe260221311c53c58e660288d3deb8d356
     steps:
       - uses: actions/checkout@v7
       # Without the commit first, that has to work too.

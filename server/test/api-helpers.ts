@@ -4,6 +4,7 @@ import { createApp } from '../src/app.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
 import { hashPassword } from '../src/passwords.ts';
+import { type ServiceOptions, createServices } from '../src/services.ts';
 import { Users } from '../src/users.ts';
 import { tempDir, writeFiles } from './helpers.ts';
 
@@ -32,16 +33,43 @@ interface AccountOptions {
   waiting?: boolean;
 }
 
-export async function startApi(t: TestContext) {
+/** Takes the place of the speech recognition. Tests replace "transcribe" by what they need. */
+export const fakeTranscribers = (): ServiceOptions['transcribers'] => ({
+  whisper: {
+    transcribe: async () => ({ text: 'Vier Eier in die Pfanne schlagen.', duration: 3 }),
+    state: async () => 'unloaded',
+  },
+  elevenlabs: {
+    problem: undefined,
+    transcribe: async () => ({ text: 'Von ElevenLabs gehört.', duration: 3 }),
+  },
+});
+
+export const testServices = (options: Pick<ServiceOptions, 'db' | 'dataDir'> & Partial<ServiceOptions>) =>
+  createServices({
+    transcribers: fakeTranscribers(),
+    wordList: 'Olivenöl, Hummus',
+    // Without a key nothing can be tidied up. Tests that want to bring their own Claude, see claude-helpers.ts.
+    claude: { apiKey: '', model: 'claude-sonnet-5-6' },
+    ingredientNames: ['Olivenöl', 'Hummus'],
+    pause: 5,
+    ...options,
+  });
+
+export async function startApi(t: TestContext, options: Partial<ServiceOptions> = {}) {
   const dataDir = tempDir(t);
   const { db } = openDatabase(dataDir, config.migrationsDir);
   const clientDir = writeFiles(tempDir(t), { 'index.html': '<title>Mundwerk</title>' });
   const clock = { time: Date.UTC(2026, 0, 1) };
-  const server = createApp({ db, dataDir, clientDir, origin: ORIGIN, now: () => clock.time }).listen(0, '127.0.0.1');
+  const now = () => clock.time;
+  const services = testServices({ db, dataDir, now, ...options });
+  services.start();
+  const server = createApp({ db, dataDir, clientDir, origin: ORIGIN, now, services }).listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  t.after(() => {
+  t.after(async () => {
     server.closeAllConnections();
     server.close();
+    await services.stop();
     db.close();
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -89,5 +117,5 @@ export async function startApi(t: TestContext) {
     return { ...device, id: user.id, device };
   }
 
-  return { url: base.replace(/\/api$/, ''), dataDir, db, clock, users, phone, addUser, login, member };
+  return { url: base.replace(/\/api$/, ''), dataDir, db, clock, services, users, phone, addUser, login, member };
 }

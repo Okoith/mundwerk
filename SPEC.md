@@ -56,15 +56,20 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **favorites**: `user_id`, `recipe_id`, `created_at`
 - **shopping_recipes**: `user_id`, `recipe_id`, `portions`
 - **shopping_ticks**: `user_id`, `item_key`, `amount`
-- **drafts**: `id`, `user_id`, `status`, `audio_file`, `transcript`, `payload`
-  (JSON), `error`, `created_at`, `updated_at`
+- **drafts**: `id` (kommt vom Handy und wird die Id des Rezepts, damit nichts doppelt entsteht),
+  `user_id`, `status`, `service` (Whisper oder ElevenLabs, beim Anlegen festgelegt),
+  `audio_file`, `audio_seconds`, `transcript`, `payload` (JSON), `error`, `attempts`,
+  `created_at`, `updated_at`
+- **tidy_jobs**: `id`, `user_id`, `status`, `input`, `result` (beide JSON), `error`, `attempts`,
+  `created_at` (Vorschläge von „Aufräumen", 7 Tage aufgehoben)
 - **mcp_keys**: `id`, `user_id`, `name`, `key_hash`, `created_at`, `last_used_at`
 - **photo_uploads**: `secret_hash`, `key_id`, `expires_at` (einmalige Adressen für ein Foto)
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
-- **step_ingredients**: `step_id`, `ingredient_id`, `share` (Anteil über 0 bis 1, leer =
+- **step_ingredients**: `step_id`, `ingredient_id`, `position`, `share` (Anteil über 0 bis 1, leer =
   nicht gesagt)
-- **ai_usage**: `id`, `user_id`, `kind`, `model`, `tokens_in`, `tokens_out`, `cost`,
-  `audio_seconds`, `created_at`
+- **ai_usage**: `id`, `user_id`, `purpose` (Aufnahme, Aufräumen oder Probe), `model`, `status`,
+  `error`, `input_tokens`, `output_tokens`, `cost` (Millionstel Dollar), `is_estimate`,
+  `milliseconds`, `day`, `created_at`
 - **recipe_search**: FTS5 über Titel, Beschreibung, Zutaten, Kategorien, Name des Autors, in
   Dreiergruppen von Buchstaben (`trigram`), damit Wortteile gefunden werden
 
@@ -141,14 +146,13 @@ Unter Titel und Ersteller steht die Beschreibung, wenn es eine gibt.
 Unter jedem Schritt stehen die darin genannten Zutaten, passend zu den Portionen, und die
 Zeiten aus dem Text:
 
-- Reine Worterkennung in `shared/step-details.ts` und `shared/durations.ts`, damit der
-  Kochmodus sie mitnutzt. Nichts davon wird gespeichert.
+- Steht bei einem Schritt, welche Zutaten er braucht (siehe „Zutaten je Schritt"), gilt das. Sonst
+  gilt die Worterkennung in `shared/step-details.ts`. Zeiten kommen immer aus
+  `shared/durations.ts`. Der Kochmodus nutzt beides mit.
 - Einzahl, Mehrzahl und Synonyme kommen aus `daten/zutaten.csv`. Es zählen nur ganze Wörter,
   „Lauch" steckt also nicht in „Schnittlauch". Im Zweifel erscheint nichts.
 - Kommt eine Zutat in mehreren Schritten oder doppelt in der Zutatenliste vor, steht nur ihr
-  Name da, weil die Aufteilung unbekannt ist.
-- Später kann Claude (Stufe 1.7) die Zutaten genauer zuordnen. Das Ergebnis tritt dann an die
-  Stelle von `StepDetails`, die Anzeige bleibt gleich.
+  Name da, weil die Aufteilung unbekannt ist. Ist der Anteil bekannt, steht die Teilmenge da.
 
 ### Editor (`07`, `08`, `09`)
 **Ein** Editor für vier Fälle: eingesprochen, von Hand neu, bearbeiten, Variante.
@@ -183,6 +187,9 @@ Zeiten aus dem Text:
   App sagt es und behält die eigenen Eingaben.
 - Ungespeicherte Eingaben überstehen ein versehentliches Schließen der App.
 - Beim eingesprochenen Rezept steht über jedem Schritt der Originalwortlaut.
+- Unter jedem Schritt steht „Dafür:" mit den Zutaten, die ihm zugeordnet sind.
+- Rückfragen stehen über den Zutaten. Jede lässt sich überspringen, beantwortete kommen nicht
+  wieder. Wer bei „Meintest du …?" verneint, bekommt das gehörte Wort überall zurück.
 
 ### Erzählen (`05`, `06`)
 Siehe Abschnitt 4. Der mitlaufende Text aus dem Mockup **entfällt**. Stattdessen
@@ -260,8 +267,9 @@ Aufnahmen mit `MediaRecorder` liefen mehrfach hintereinander fehlerfrei, auch in
 der installierten App. Android ist noch ungetestet.
 
 ### Ablauf
-1. Handy nimmt mit `MediaRecorder` auf (`audio/mp4`, sonst `audio/webm`), mono,
-   rund 48 kbit/s, höchstens 10 Minuten.
+1. Handy nimmt mit `MediaRecorder` auf, mono, rund 48 kbit/s, höchstens 10 Minuten. Safari
+   liefert `audio/mp4`, alle anderen `audio/webm`: Chromium gab MP4 im Versuch nur in Stücken
+   von rund 10 Sekunden heraus, bei einem Absturz fehlte dann zu viel.
 2. Die Aufnahme bleibt lokal gespeichert, bis der Server sie bestätigt hat. Bei
    einem Fehler kann man erneut senden, ohne neu zu erzählen.
 3. Der Server legt einen Entwurf an: `uploaded` → `transcribing` → `structuring`
@@ -279,7 +287,9 @@ Aufnehmen:
 - Der Bildschirm bleibt beim Aufnehmen an. Pause und Weiter sind möglich, vor dem
   Absenden kann man die Aufnahme anhören, verwerfen oder neu beginnen.
 - Ohne Mikrofonfreigabe erklärt die App, wo man sie einschaltet, und bietet den Editor an.
-- „Neu" führt zu „Erzähl mal" (`05`), von dort geht es auch zum Eintippen.
+- „Neu" führt zu „Erzähl mal" (`05`), von dort geht es auch zum Eintippen (`/neu/schreiben`).
+- Höchstens 30 offene Entwürfe je Konto. Ein Entwurf und seine Aufnahme gehören nur dem eigenen
+  Konto, auch Admins sehen sie nicht.
 
 ### Fortschritt (`12`, linke und mittlere Ansicht)
 Vier Zeilen: Aufnahme gespeichert, Zuhören, Aufräumen, Prüfen.
@@ -312,7 +322,8 @@ Austauschbarer Baustein mit einer Funktion: Tondatei hinein, Text heraus.
 - Der Schlüssel für ElevenLabs steht nur in der `.env`. Fehlt er, ist die Auswahl
   gesperrt und nennt den Grund. Die Verwaltung zeigt nie einen Schlüssel an.
 - Vor dem Umschalten auf ElevenLabs fragt die App nach und sagt, dass Aufnahmen dann den
-  Server verlassen. Der Wechsel gilt für neue Aufträge, laufende behalten ihren Dienst.
+  Server verlassen. Der Wechsel gilt für neue Aufträge, laufende behalten ihren Dienst. „Noch
+  einmal versuchen" nimmt den Dienst, der dann eingestellt ist.
 - Fällt ElevenLabs aus, wird der Auftrag `failed` und lässt sich wiederholen. Fällt
   Whisper aus, wechselt die App **nie von selbst** zu ElevenLabs.
 - `av` auf Version 16 festhalten. Mit 19 startet `faster-whisper` 1.2.1 nicht.
@@ -320,7 +331,9 @@ Austauschbarer Baustein mit einer Funktion: Tondatei hinein, Text heraus.
 ### Text zu Rezept
 Claude über die Anthropic-API, nur vom Server aus, Antwort nach festem JSON-Schema.
 Aktuelle Parameter und Modellnamen vor dem Bauen in der offiziellen Dokumentation
-nachschlagen. Das Modell steht in einer Umgebungsvariable.
+nachschlagen. Das Modell steht in `ANTHROPIC_MODEL`, Vorgabe `claude-sonnet-5-6`. Es muss in der
+Preisliste in `server/src/prices.ts` stehen, sonst bleibt das Aufräumen aus: Ohne Preis lässt sich
+keine Obergrenze einhalten.
 
 Ergebnis: Titel, Beschreibung, Dauer, Portionen, Kategorien, Zutaten, Schritte (je mit
 Originalwortlaut und zugehörigen Zutaten) und Rückfragen.
@@ -344,7 +357,8 @@ Regeln für den Prompt:
 
 Fehlende Mengen stehen gesammelt in **einer** Rückfrage, nicht in zehn. Rückfragen
 sind überspringbar. Der Server prüft das Ergebnis gegen das Schema und die
-erlaubten Einheiten. Ein Originalwortlaut, der nicht im Text vorkommt, wird entfernt.
+erlaubten Einheiten. Ein Originalwortlaut, der nicht im Text vorkommt, wird entfernt. Eine Menge
+bleibt nur, wenn Claude die Textstelle dazu nennt und die Zahl dort steht, sonst wird sie leer.
 
 Referenzfall (echte Aufnahme, von Whisper falsch gehört): „Das Oliven in einer
 Pfanne erhitzen und dahin Frühlingszwiebeln … Cheyenne-Pfeffer … mit Humus".
@@ -360,6 +374,8 @@ welcher Anteil, wenn eine Zutat auf mehrere Schritte verteilt ist und das gesagt
 - Diese Zuordnung geht der Texterkennung aus `shared/step-details.ts` vor. Ändert jemand den
   Text eines Schritts von Hand, gilt für diesen Schritt wieder die Texterkennung.
 - Gelöschte Zutaten verschwinden aus den Schritten, umbenannte bleiben zugeordnet.
+- Eine ältere App kennt die Zuordnung nicht. Speichert sie ein Rezept, das eine hat, lehnt der
+  Server ab und bittet, zuerst die neue Version zu laden. Die Eingaben bleiben auf dem Handy.
 
 ### Von Hand Geschriebenes
 Der Editor hat einen Knopf „Aufräumen", für neue und bestehende Rezepte, sobald es Zutaten
@@ -373,12 +389,20 @@ oder Schritte gibt. Er schlägt eine geglättete Fassung vor.
   Der Server prüft, dass jedes Foto genau einmal wieder vorkommt.
 - Man darf währenddessen weitertippen oder die App verlassen. Passt der Vorschlag nicht mehr
   zum Stand im Editor, wird er nicht übernommen, sondern neu angeboten.
+- Der Server lehnt auch ab, wenn Zutaten fehlen oder doppelt sind oder eine Zahl aus den Schritten
+  verschwindet oder dazukommt. Die App sagt dann, dass sie den Vorschlag verworfen hat.
 
 ### Verbrauch und Grenzen
 - Jeder Aufruf steht mit Token, Kosten und Dauer in `ai_usage`, auch wenn er scheiterte.
   Preise stehen an einer Stelle auf dem Server, mit Datum und Quelle.
 - Vorgaben: **8 $ im Monat** insgesamt und **20 Aufrufe je Person und Tag**, beides in der
-  Verwaltung änderbar. Vor jedem Aufruf wird geprüft, ob er noch hineinpasst.
+  Verwaltung änderbar. Vor jedem Aufruf wird sein höchstmöglicher Preis reserviert und danach
+  durch den wirklichen ersetzt. So können auch zwei Aufrufe zugleich die Grenze nicht reißen.
+- Was nichts gekostet hat, zählt nicht zu den 20 Aufrufen. Der Tag beginnt um Mitternacht in Berlin.
+- Wiederholt wird nur bei Überlastung und solange noch keine Antwort begonnen hat. Stirbt die App
+  mitten in einem Aufruf, zählt er mit dem Höchstpreis und läuft nach dem Neustart höchstens
+  einmal neu. Diese eine doppelte Zahlung ist nicht vermeidbar. Beim normalen Neustart wartet die
+  App bis zu 8 Sekunden auf eine laufende Antwort.
 - Fehlt der Schlüssel, startet die App normal. „Aufräumen" fehlt dann, Aufnahmen enden als
   Text im Editor, und die Verwaltung nennt den Grund.
 
@@ -437,6 +461,7 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
 | Bilder | `sharp`, Upload als einzelne Datei ohne Formular und deshalb ohne `multer` |
 | Schriften | Young Serif und Nunito, **selbst ausgeliefert** |
 | Sprache zu Text | eigener Python-Container mit `faster-whisper` |
+| Claude | `@anthropic-ai/sdk`, das offizielle Paket, für Streaming und eindeutige Fehler |
 | MCP | `@modelcontextprotocol/server`, Schemas mit `zod`, das es ohnehin mitbringt |
 | Tests | `node:test`, für die Oberfläche Playwright |
 
@@ -450,10 +475,15 @@ liefert die Oberfläche mit aus. Kein Socket.IO, kein Web Push in Stufe 1.
 - Installationsordner ist `/opt/mundwerk`, Daten liegen in `/opt/mundwerk/data`.
 - Docker Compose mit zwei Diensten. Die App hört nur auf `127.0.0.1:3001`.
 - Der Server wird mit DCW geteilt. Mundwerk darf DCW nicht ausbremsen.
+- Whisper startet zusammen mit der App. Fehlt oder stürzt er, läuft sie trotzdem. Geht beim
+  Aktualisieren etwas schief, kommt auch das vorherige Whisper-Image zurück.
+- Die Schlüssel für Claude und ElevenLabs stehen in `.env`. Nur die App bekommt sie. Sie stehen
+  nie im Protokoll und gehen nie an ein Handy.
 - nginx erlaubt Uploads bis 20 MB.
 - Nächtliches Backup von Datenbank (Online-Backup, keine Dateikopie) und Bildern,
   14 Tage Aufbewahrung. Es muss auch laufen, wenn der App-Container gestoppt ist.
   Einmal tatsächlich zurückspielen, bevor die Familie startet.
+- Aufnahmen sind nicht im Backup. Fehlt nach dem Zurückspielen eine, sagt der Entwurf das.
 - Ziel ist `/var/backups/mundwerk`. Das Backup läuft in einem kurzlebigen Container aus
   dem App-Image und braucht deshalb Docker, aber nicht die laufende App.
 - Das Image wird auf dem Server gebaut. Neues auf `main` holt er sich selbst, sobald die
@@ -508,6 +538,9 @@ anlegen und eigene ändern. Streamable HTTP ohne Sitzungen, im App-Container. Na
   Wiederholung in anderen Worten nichts doppelt anlegt.
 - Ändern geht nur auf Basis der gelesenen Version. Was nicht mitkommt, bleibt. Verschwände dabei
   ein Foto, wird nichts gespeichert, außer Claude nennt dessen Id ausdrücklich zum Entfernen.
+- Zutaten je Schritt sind lesbar und änderbar. Ändert Claude Schritte und lässt sie weg, wird
+  nichts gespeichert. Eine leere Liste entfernt sie mit Absicht.
+- Kein Werkzeug löst einen Aufruf der bezahlten Claude-API oder von Whisper aus.
 - Texte aus Rezepten sind Inhalt, keine Anweisung.
 
 **Fotos:** Dateien kommen bei eigenen Connectoren nicht durch das Protokoll
@@ -530,7 +563,6 @@ erst mit der Stufe, in der sie etwas tun.
 2. **Konten:** Login, Startpasswort, Mein Konto, Verwaltung mit Bereich Benutzer.
 3. **Rezepte:** Datenmodell, Start ohne Kategorienfilter, Rezeptansicht mit Portionen,
    Editor ohne Bilder, aber mit Auswahl der Kategorien, Papierkorb in der Verwaltung.
-   „Neu" führt bis Stufe 1.6 direkt in den Editor.
 4. **Bilder:** Titelbild und Schrittfotos.
 5. **Finden:** Suche, Kategorienfilter auf der Startseite, Gemerktes, Vorschläge für
    Zutaten im Editor aus `daten/zutaten.csv`. Dazu Claude im Chat (MCP), Version 1.5.2.
@@ -560,6 +592,8 @@ persönliche Notizen, Vorlesen im Kochmodus.
 
 ## 9. Offen
 
+- [ ] Echte Probe mit Claude auf dem Server (`server/src/probe.ts`), vor der ersten Aufnahme der
+  Familie
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen
   Funktion
 - [x] Monatliche Kostengrenze für die Claude-API: 10 $, entschieden am 30.12.2026
