@@ -4,15 +4,15 @@
  *
  *   docker compose exec app node server/src/probe-pictures.ts
  *
- * Puts a sheet with all pictures into the data folder and changes no recipe. The costs
- * count for the month in the administration.
+ * Puts a sheet with all pictures and a file with all answers into the data folder and
+ * changes no recipe. The costs count for the month in the administration.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { RecipeContent } from '../../shared/recipe.ts';
 import { UNITS, type Unit } from '../../shared/amounts.ts';
-import { Claude } from './claude.ts';
+import { type Answer, Claude } from './claude.ts';
 import { config } from './config.ts';
 import { openDatabase } from './db.ts';
 import { StageError } from './errors.ts';
@@ -59,29 +59,43 @@ if (painter.problem) {
   console.log(`Probe mit ${painter.claude.model}. Zehn Aufrufe, bezahlt über euren Schlüssel.\n`);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'pictures-'));
   const entries: { name: string; picture: string | null }[] = [];
+  const [target, answers] = ['bilder-probe.png', 'bilder-probe.json'].map((name) => path.join(config.dataDir, name)) as [string, string];
+  /** Every answer as it came, also one that is of no use. */
+  const kept: Record<string, unknown>[] = [];
+  const keep = () => fs.writeFileSync(answers, `${JSON.stringify({ model: painter.claude.model, dishes: kept }, null, 2)}\n`);
   const total = { cost: 0, milliseconds: 0 };
   try {
     for (const [index, recipe] of DISHES.entries()) {
       const name = `${index + 1}. ${recipe.title}`;
+      const entry: Record<string, unknown> = { name: recipe.title };
+      kept.push(entry);
+      const onAnswer = ({ data, tokens, cost, milliseconds }: Answer) => {
+        total.cost += cost;
+        total.milliseconds += milliseconds;
+        // At once, it was paid for and may be gone after the next error.
+        Object.assign(entry, { answer: data, tokens, cost: cost / 1e6, milliseconds });
+        keep();
+      };
       try {
-        const { scene, answer } = await painter.compose(recipe, { userId: null, purpose: 'trial' });
-        total.cost += answer.cost;
-        total.milliseconds += answer.milliseconds;
+        const { scene, answer } = await painter.compose(recipe, { userId: null, purpose: 'trial', key: recipe.title, onAnswer });
+        entry.ground = scene.ground;
+        keep();
         const small = path.join(folder, `${index}-small.webp`);
         await render(scene, path.join(folder, `${index}.webp`), small);
         entries.push({ name, picture: small });
         console.log(`✓ ${name}: ${answer.tokens.input} Token hinein, ${answer.tokens.output} heraus, ${(answer.cost / 1e6).toFixed(4)} $, ${(answer.milliseconds / 1000).toFixed(1)} s`);
-        console.log(`  ${scene.vessel.kind}, ${scene.layers.map(({ block, count, place }) => `${block} ×${count} ${place}`).join(', ')}`);
+        console.log(`  ${scene.ground.pattern} ${scene.ground.tone}, ${scene.vessel.kind}, ${scene.layers.map(({ block, count, place }) => `${block} ×${count} ${place}`).join(', ')}`);
       } catch (error) {
         if (!(error instanceof StageError)) throw error;
         entries.push({ name, picture: null });
+        entry.error = error.code;
+        keep();
         console.log(`✗ ${name}: ${error.code}, ${describePainting(error.code)}`);
         process.exitCode = 1;
       }
     }
-    const target = path.join(config.dataDir, 'bilder-probe.png');
     await drawOverview(entries, 5, target);
-    console.log(`\nZusammen ${(total.cost / 1e6).toFixed(4)} $ und ${(total.milliseconds / 1000).toFixed(0)} s. Es wurde kein Rezept geändert.\nDie Übersicht liegt in ${target}.`);
+    console.log(`\nZusammen ${(total.cost / 1e6).toFixed(4)} $ und ${(total.milliseconds / 1000).toFixed(0)} s. Es wurde kein Rezept geändert.\nDie Übersicht liegt in ${target}, die Antworten in ${answers}.`);
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }

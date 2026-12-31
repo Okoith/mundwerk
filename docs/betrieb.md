@@ -132,17 +132,17 @@ hinter jedem Gericht und am Ende zusammen. Rezepte ändern sich nicht:
 cd /opt/mundwerk && docker compose exec app node server/src/probe-pictures.ts
 ```
 
-Die Übersicht liegt danach auf dem Server in `/opt/mundwerk/data/bilder-probe.png`. Auf den eigenen
-PC holen, dort ausführen und `SERVER` ersetzen:
+Danach liegen auf dem Server in `/opt/mundwerk/data/` die Übersicht `bilder-probe.png` und alle Antworten
+von Claude in `bilder-probe.json`. Auf den eigenen PC holen, dort ausführen und `SERVER` ersetzen:
 
 ```bash
-scp SERVER:/opt/mundwerk/data/bilder-probe.png .
+scp "SERVER:/opt/mundwerk/data/bilder-probe.*" .
 ```
 
-Danach kann sie weg:
+Danach können beide weg:
 
 ```bash
-rm /opt/mundwerk/data/bilder-probe.png
+rm /opt/mundwerk/data/bilder-probe.png /opt/mundwerk/data/bilder-probe.json
 ```
 
 Sieht das gut aus, den Schalter unter „Verwaltung", „Bilder" einschalten.

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { promisify } from 'node:util';
 import sharp from 'sharp';
 import type { AiUsage, PaintingState } from '../../shared/usage.ts';
 import { config } from '../src/config.ts';
@@ -12,6 +14,7 @@ import { DAY, ORIGIN, type Phone, startApi, testServices } from './api-helpers.t
 import { type FakeAnswer, fakeClaude, heardRecipe } from './claude-helpers.ts';
 import { tempDir } from './helpers.ts';
 import { ANSWERS } from './picture-answers.ts';
+import { readScene } from '../src/picture-scene.ts';
 
 const pizza = ANSWERS['Pizza Margherita']!;
 const HOUR = 60 * 60 * 1000;
@@ -407,4 +410,39 @@ test('a database from 1.7.0 keeps every recipe and every entry of the ledger', (
   assert.deepEqual(db.prepare('SELECT count(*) FROM recipes WHERE illustration_id IS NOT NULL').pluck().get(), 0);
   db.prepare("INSERT INTO ai_usage (id, purpose, model, status, cost, is_estimate, day, created_at) VALUES ('n', 'illustration', 'x', 'ok', 1, 0, '2026-12-31', ?)").run(now);
   assert.throws(() => db.prepare("INSERT INTO ai_usage (id, user_id, purpose, model, status, cost, is_estimate, day, created_at) VALUES ('o', 'niemand', 'tidy', 'x', 'ok', 1, 0, '2026-12-31', ?)").run(now), /FOREIGN KEY/);
+});
+
+/** As Claude answers since 2.1.1. */
+const { ground: _, ...withoutGround } = pizza;
+const choice = { ...withoutGround, grounds: { first: { pattern: 'cloth', tone: 'blue' }, second: { pattern: 'wood', tone: 'green' }, third: { pattern: 'cloth', tone: 'beige' } } };
+
+test('the ground is chosen by the id of the recipe and kept with the answer', async (t) => {
+  const { claude, save, switchTo, settled, row } = await kitchen(t);
+  claude.answer = () => ({ data: choice });
+  await switchTo(true);
+  for (const title of ['Mondsuppe', 'Sternenbrei', 'Kometenkuchen']) {
+    const { id } = await save(title);
+    await settled(id);
+    assert.equal(row(id)!.status, 'ready');
+    const kept = JSON.parse(row(id)!.scene);
+    assert.deepEqual([kept.ground, kept.grounds], [readScene(choice, id)!.ground, undefined]);
+  }
+});
+
+test('the trial keeps all answers completely, also one that is of no use', async (t) => {
+  const claude = await fakeClaude(t);
+  const useless = { ...choice, cutlery: 'chopsticks' };
+  claude.answer = (_, count) => (count === 2 ? { data: useless } : count === 3 ? { data: { ...choice, fits: false } } : { data: choice });
+  const dataDir = tempDir(t);
+  const env = { ...process.env, DATA_DIR: dataDir, ANTHROPIC_API_KEY: 'sk-test', ANTHROPIC_MODEL: 'claude-sonnet-5-6', ANTHROPIC_BASE_URL: claude.options.baseURL };
+  // It reports what did not work out.
+  const { code, stdout } = await promisify(execFile)(process.execPath, [path.join(import.meta.dirname, '../src/probe-pictures.ts')], { env }).then(() => assert.fail('no error'), (error) => error);
+  assert.equal(code, 1, stdout);
+  const kept = fs.readFileSync(path.join(dataDir, 'bilder-probe.json'), 'utf8');
+  assert.ok(!kept.includes('sk-test'));
+  const { dishes } = JSON.parse(kept);
+  assert.deepEqual(dishes.map(({ answer }: any) => answer), [choice, useless, { ...choice, fits: false }, ...Array(7).fill(choice)]);
+  assert.deepEqual(dishes.map(({ error }: any) => error).slice(0, 4), [undefined, 'picture_unusable', 'picture_no_blocks', undefined]);
+  assert.deepEqual([dishes[8].name, dishes[8].ground, dishes[8].cost], ['Pizza Margherita', readScene(choice, 'Pizza Margherita')!.ground, COST]);
+  assert.ok(fs.existsSync(path.join(dataDir, 'bilder-probe.png')));
 });

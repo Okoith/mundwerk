@@ -532,6 +532,7 @@ Farben, kräftiger Untergrund.
 - „Neu malen" versucht es genau einmal. Klappt es nicht, bleibt das alte Bild.
 
 **Kosten**
+- Ein Bild kostet rund 0,0124 $, gemessen in der Probe mit zehn Gerichten auf dem Server.
 - Es gilt die Monatsgrenze aus Abschnitt 4. Automatisches Malen hört schon bei drei Vierteln davon
   auf, damit für Aufnahmen etwas übrig bleibt, und geht im nächsten Monat weiter.
 - Nur „Neu malen" zählt zu den Aufrufen je Person und Tag. Automatische Bilder nicht.
@@ -550,10 +551,22 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
   Antwort gehen nur Namen von Bausteinen und geprüfte Zahlen ins Bild, nie Text.
 - Der Rezepttext ist Inhalt, keine Anweisung. Bilder zeigen nie Schrift, Marken oder Personen.
 - Dieselbe Antwort ergibt immer dasselbe Bild.
+- Für Größe und Lage gelten Regeln im Code, egal was Claude dazu sagt:
+  - Ist eine Pizza, ein Kuchen, ein Stapel Pfannkuchen, ein Fladenbrot oder ein Omelett einmal da und
+    das einzige große Teil, füllt es das Gefäß. Was danach kommt, richtet sich nach diesem Teil und ragt
+    nicht über seinen Rand. Ausnahme ist Brot in einer Suppe.
+  - Größere Stücke wie Spiegeleier oder Klöße überdecken sich höchstens leicht. Reicht der Platz nicht,
+    werden sie kleiner, die Anzahl bleibt. Kleinteile, Salatblätter, geschmolzener Käse und Längliches
+    wie Würste dürfen übereinanderliegen.
+  - In Suppen und Eintöpfen werden Stücke obenauf so klein und so verteilt, dass das meiste vom
+    Gericht zu sehen bleibt.
+- Für den Untergrund nennt Claude drei passende Kombinationen aus Muster und Farbe. Der Server wählt
+  fest anhand der Rezept-Id, in der Probe anhand des Namens: erst Holz oder Tuch, beides gleich
+  oft, dann die Farbe. Nennt Claude nur ein Muster, nimmt er die Farbe auch für das andere.
 - Die zehn Bilder hat Claude im Chat gezeichnet, nicht über die API. Zu Beginn von
   Stufe 1.8 deshalb dieselben zehn Gerichte über die API erzeugen und vergleichen. Das geht nur
   auf dem Server, denn nur dort liegt der Schlüssel: Ein Skript wie `server/src/probe.ts` malt sie,
-  legt eine Übersicht mit Namen als Bilddatei ab und nennt Kosten und Dauer.
+  legt eine Übersicht mit Namen als Bilddatei und alle Antworten als JSON ab und nennt Kosten und Dauer.
   Neben den zehn Bildern aus dem Probelauf liegen in `docs/bilder/version-2.1.0/` zehn aus den
   Bausteinen, nach Antworten von Hand.
 - Passt kein Baustein, bleibt es beim leeren Teller.

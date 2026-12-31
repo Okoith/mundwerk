@@ -244,7 +244,7 @@ export class Illustrations {
     this.#db.prepare("UPDATE illustrations SET status = 'painting', attempts = attempts + 1, updated_at = ? WHERE recipe_id = ?").run(this.#iso(), id);
     let scene = row.scene ? readScene(JSON.parse(row.scene)) : null;
     if (!scene) {
-      ({ scene } = await painter.compose(recipe, { userId: requestedBy, isAutomatic: requestedBy === null, signal }));
+      ({ scene } = await painter.compose(recipe, { userId: requestedBy, isAutomatic: requestedBy === null, key: id, signal }));
       this.#db.prepare('UPDATE illustrations SET scene = ? WHERE recipe_id = ?').run(JSON.stringify({ fits: true, ...scene } satisfies Scene & { fits: true }), id);
     }
     signal.throwIfAborted();
