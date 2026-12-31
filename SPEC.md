@@ -636,7 +636,7 @@ Farben, kräftiger Untergrund.
 - „Neu malen" versucht es genau einmal. Klappt es nicht, bleibt das alte Bild.
 
 **Kosten**
-- Ein Bild kostet rund 0,0124 $, gemessen in der Probe mit zehn Gerichten auf dem Server.
+- Ein Bild kostet rund 0,015 $, gemessen mit Version 2.1.1.
 - Es gilt die Monatsgrenze aus Abschnitt 4. Automatisches Malen hört schon bei drei Vierteln davon
   auf, damit für Aufnahmen etwas übrig bleibt, und geht im nächsten Monat weiter.
 - Nur „Neu malen" zählt zu den Aufrufen je Person und Tag. Automatische Bilder nicht.
@@ -664,6 +664,7 @@ Vorlage für die Bausteine ist `bausteine.py` im selben Ordner.
     wie Würste dürfen übereinanderliegen.
   - In Suppen und Eintöpfen werden Stücke obenauf so klein und so verteilt, dass das meiste vom
     Gericht zu sehen bleibt.
+  - Kuchen und Pizza haben eigene Schnittlinien. Legt Claude noch welche darüber, fallen sie weg.
 - Für den Untergrund nennt Claude drei passende Kombinationen aus Muster und Farbe. Der Server wählt
   fest anhand der Rezept-Id, in der Probe anhand des Namens: erst Holz oder Tuch, beides gleich
   oft, dann die Farbe. Nennt Claude nur ein Muster, nimmt er die Farbe auch für das andere.

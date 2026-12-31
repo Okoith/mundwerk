@@ -175,8 +175,10 @@ export const COVERS = {
 
 export type CoverName = keyof typeof COVERS;
 
-interface Main {
+export interface Main {
   tone: ToneName;
+  /** Is drawn with lines where it is cut. */
+  isCut?: true;
   /** Around 0/0, reaches about 100 far. */
   draw(tone: Tone, random: Random): Drawn;
 }
@@ -252,6 +254,7 @@ export const MAINS = {
   },
   /** A whole round cake or tart with one piece pulled out. */
   cakes: {
+    isCut: true,
     tone: 'butter',
     draw([, main, light]) {
       const part = (from: number, to: number) => pieSlice(100, from, to, '#B9701F') + pieSlice(92, from, to, main) + pieSlice(80, from, to, light) + pieSlice(56, from, to, main) + pieSlice(54, from, to, light);
@@ -277,6 +280,7 @@ export const MAINS = {
   },
   /** Pizza, tarte flambée. Without topping, only dough and sauce. */
   pizzas: {
+    isCut: true,
     tone: 'tomato',
     draw([dark, main], random) {
       const edge = Array.from({ length: 16 }, (_, index) => oval(91 * Math.cos(index * 0.39), 91 * Math.sin(index * 0.39), between(random, 4, 9), between(random, 2, 5), oneOf(random, ['#A9601F', '#C27A26', '#8A4A1C']), index * 22, 'opacity=".65"')).join('');

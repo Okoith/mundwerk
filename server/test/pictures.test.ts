@@ -170,6 +170,25 @@ test('nothing on top reaches past the edge, whatever it is and wherever it goes'
   }
 });
 
+test('cakes and pizzas have lines of their own and get no second ones', () => {
+  const lines = (layers: Scene['layers'], kind: Scene['vessel']['kind'] = 'plate') => {
+    const drawn = arrange({ ...scene(kind, []), layers });
+    // The colour, width and strength that only this block has.
+    return { ...drawn, count: [...drawn.svg.matchAll(/stroke-width="3\.5"[^>]*opacity="\.8"/g)].length };
+  };
+  const of = (...layers: Parameters<typeof scene>[1]) => scene('plate', layers).layers;
+  for (const block of ['cakes', 'pizzas'] as const) {
+    // As the whole dish, as one of several, and with something in between.
+    assert.equal(lines(of([block, 1, 'all'], ['cuts', 1, 'all'])).count, 0, block);
+    assert.equal(lines(of([block, 2, 'all'], ['cuts', 1, 'all']), 'baking-sheet').count, 0, block);
+    const { count, spots } = lines(of([block, 1, 'all'], ['sauce', 1, 'all'], ['cuts', 1, 'middle'], ['leaves', 3, 'all']));
+    assert.deepEqual([count, spots.map(({ length }) => length)], [0, [1, 0, 0, 3]], block);
+  }
+  // A lasagne has none of its own, and neither has a flatbread.
+  assert.equal(lines(of(['gratin', 1, 'all'], ['cuts', 1, 'all']), 'baking-dish').count, 1);
+  assert.equal(lines(of(['flatbreads', 1, 'all'], ['cuts', 1, 'all'])).count, 1);
+});
+
 test('the place is meant on the part below', () => {
   const at = (place: (typeof PLACES)[number]) => arrange(scene('board', [['pizzas', 1, 'left'], ['olives', 1, place]])).spots[1]![0]!;
   assert.ok(at('left').x < 180 && at('right').x > 220 && at('top').y < 130 && at('bottom').y > 170);
