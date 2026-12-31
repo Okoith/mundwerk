@@ -7,6 +7,8 @@ import { Illustrations } from './illustrations.ts';
 import { Images } from './images.ts';
 import { Originals } from './originals.ts';
 import { Painter } from './painter.ts';
+import { Push } from './push.ts';
+import { PushSender, type PushSenderOptions } from './push-sender.ts';
 import { Queue } from './queue.ts';
 import { RecipeWriter } from './recipe-writer.ts';
 import { Recipes } from './recipes.ts';
@@ -26,13 +28,14 @@ export interface ServiceOptions {
   claude: Omit<ClaudeOptions, 'usage'>;
   /** Hints for Claude. */
   ingredientNames: string[];
+  push: Omit<PushSenderOptions, 'db'>;
   pause?: number;
   /** How long a picture waits for something more important. */
   patience?: number;
 }
 
 /** What goes on in the background, shared by the routes and the start of the server. */
-export function createServices({ db, dataDir, now = Date.now, transcribers, wordList, claude, ingredientNames, patience, ...rest }: ServiceOptions) {
+export function createServices({ db, dataDir, now = Date.now, transcribers, wordList, claude, ingredientNames, push: pushOptions, patience, ...rest }: ServiceOptions) {
   const settings = new Settings(db, now);
   const usage = new Usage(db, settings, now);
   const recipes = new Recipes(db, now);
@@ -52,6 +55,7 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     isBusy: () => Boolean(drafts.next()) || tidyJobs.isBusy,
     ...(patience === undefined ? {} : { patience }),
   });
+  const push = new Push({ db, sender: new PushSender({ db, ...pushOptions }), now });
   return {
     settings,
     usage,
@@ -61,6 +65,7 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     queue,
     tidyJobs,
     illustrations,
+    push,
     shopping: new ShoppingLists(db, recipes, createShop(readIngredients()), now),
     transcribers,
     wordList,
@@ -69,9 +74,15 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
       queue.start();
       tidyJobs.start();
       illustrations.start();
+      push.start();
+    },
+    /** After a recipe was saved, whoever did it and on whatever way. */
+    onSaved() {
+      illustrations.wake();
+      push.wake();
     },
     async stop() {
-      await Promise.all([queue.stop(), tidyJobs.stop(), illustrations.stop()]);
+      await Promise.all([queue.stop(), tidyJobs.stop(), illustrations.stop(), push.stop()]);
     },
   };
 }

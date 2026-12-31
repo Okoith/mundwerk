@@ -23,6 +23,8 @@ export const config = {
   migrationsDir: path.join(root, 'server/migrations'),
   clientDir: path.join(root, 'client/dist'),
   whisperUrl: process.env.WHISPER_URL || 'http://127.0.0.1:8000',
+  // Only set by tests, which must never send a real notification.
+  pushGateway: process.env.PUSH_GATEWAY || undefined,
   // Never logged and never sent to the client, not even in part.
   elevenLabsKey: process.env.ELEVENLABS_API_KEY || '',
   claude: {

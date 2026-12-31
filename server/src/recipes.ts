@@ -216,6 +216,8 @@ export class Recipes {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(...values, id, user.id, now);
+        // In the same step, so that neither the recipe nor the news of it can be missing.
+        this.#db.prepare('INSERT INTO push_news (recipe_id, created_at) VALUES (?, ?)').run(id, time);
       }
       this.#replaceParts(id, content);
       this.#index.update(id);
@@ -232,6 +234,8 @@ export class Recipes {
       this.#db.prepare('UPDATE recipes SET deleted_at = ? WHERE id = ?').run(this.#iso(0), id);
       // Gone from all shopping lists, and it does not come back there if it is restored weeks later.
       this.#db.prepare('DELETE FROM shopping_recipes WHERE recipe_id = ?').run(id);
+      // Restored later it is no news any more.
+      this.#db.prepare('DELETE FROM push_news WHERE recipe_id = ?').run(id);
     })();
   }
 

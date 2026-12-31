@@ -91,20 +91,20 @@ export class Users {
   }
 
   /**
-   * Every new password ends all sessions at once. A start password also revokes the keys
+   * Every new password ends all sessions at once, except for the one that was just made for it. A start password also revokes the keys
    * for Claude: it is set when an account got lost or fell into the wrong hands.
    */
-  setPassword(id: string, hash: string, { isStartPassword }: { isStartPassword: boolean }): void {
+  setPassword(id: string, hash: string, { isStartPassword, keptSession }: { isStartPassword: boolean; keptSession?: string }): void {
     this.#db.transaction(() => {
       this.#db
         .prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?')
         .run(hash, isStartPassword ? 1 : 0, id);
       if (isStartPassword) this.#db.prepare('DELETE FROM mcp_keys WHERE user_id = ?').run(id);
-      this.#endSessions(id);
+      this.#endSessions(id, keptSession);
     })();
   }
 
-  #endSessions(id: string): void {
-    this.#db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  #endSessions(id: string, except = ''): void {
+    this.#db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(id, except);
   }
 }
