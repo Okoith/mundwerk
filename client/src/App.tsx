@@ -26,7 +26,7 @@ import { TrashPage } from './pages/TrashPage.tsx';
 import { UsagePage } from './pages/UsagePage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
-import { usePageMemory } from './history.ts';
+import { scrollToTop, usePageMemory } from './history.ts';
 import { useSessionState } from './session.tsx';
 import { useKeyboardSpace } from './keyboard.ts';
 import { useSynchronisation } from './shopping/useSynchronisation.ts';
@@ -114,7 +114,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 />
               </Routes>
             </main>
-            <Navigation />
+            <Navigation onTop={() => scrollToTop(main.current)} />
           </>
         )}
       </div>

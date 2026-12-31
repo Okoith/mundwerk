@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { useShopping } from '../shopping/list.ts';
 import { BasketIcon, HeartIcon, HomeIcon, MicrophoneIcon, SearchIcon } from './icons.tsx';
 
@@ -9,7 +9,9 @@ const items = [
   { to: '/gemerkt', label: 'Gemerkt', Icon: HeartIcon },
 ];
 
-export function Navigation() {
+/** `onTop` is called for the page that is already open. Going there again would lose its search and filters. */
+export function Navigation({ onTop }: { onTop(): void }) {
+  const { pathname } = useLocation();
   const { open } = useShopping();
   return (
     <nav
@@ -21,6 +23,11 @@ export function Navigation() {
           <NavLink
             key={to}
             to={to}
+            onClick={(event) => {
+              if (pathname !== to) return;
+              event.preventDefault();
+              onTop();
+            }}
             aria-label={to === '/einkauf' && open > 0 ? `${label}, ${open} offen` : undefined}
             className={({ isActive }) =>
               `flex min-h-[54px] flex-col items-center justify-center gap-0.5 rounded-knopf ${isActive ? 'text-oliv' : 'text-braun-leise'}`

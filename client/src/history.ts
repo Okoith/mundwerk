@@ -29,6 +29,11 @@ export function usePageMemory(main: RefObject<HTMLElement | null>): void {
   }, [key, pathname]);
 }
 
+export function scrollToTop(page: HTMLElement | null): void {
+  const isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  page?.scrollTo({ top: 0, behavior: isCalm ? 'instant' : 'smooth' });
+}
+
 const LISTS: Record<string, string> = {
   '/': 'Zurück zum Start',
   '/suche': 'Zurück zur Suche',
