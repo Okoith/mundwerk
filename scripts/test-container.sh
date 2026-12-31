@@ -121,6 +121,17 @@ expect "recipe with a photo" "$(call -o /dev/null -w '%{http_code}' -X PUT "$app
 expect "photo for people with an account" "$(media "$photo.webp" photos/before.webp)" 200
 expect "photo without a login" "$(cookie='' media "$photo.webp")" 401
 
+step "Claude"
+status() { curl -s -o /dev/null -w '%{http_code} %{content_type}' --noproxy '*' "$@"; }
+key="$(call "$app/api/mcp-keys" --json '{"name":"Test"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')"
+mcp() {
+  status "$app/mcp" -H "$1" -H "Accept: application/json, text/event-stream" --json '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | cut -d ' ' -f 1
+}
+expect "the key opens the endpoint" "$(mcp "Authorization: Bearer $key")" 200
+expect "the cookie does not" "$(mcp "Cookie: $cookie")" 401
+expect "no login with OAuth is announced" "$(status "$app/.well-known/oauth-protected-resource")" "404 application/json; charset=utf-8"
+if docker compose logs app | grep -q -e "$key"; then expect "log" "contains the key" clean; fi
+
 step "Existing database"
 echo "CREATE TABLE pots (name TEXT NOT NULL);" > "migrations/$(number)-pots.sql"
 docker compose restart app && docker compose up -d --no-build --wait app
