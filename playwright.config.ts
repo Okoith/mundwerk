@@ -2,6 +2,7 @@ import path from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 const port = 3101;
+const whisperPort = 3102;
 
 export const admin = { name: 'Testchefin', password: 'testchefin-kocht', state: 'e2e/results/admin.json' };
 export const dataDir = 'e2e/results/data';
@@ -15,7 +16,11 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     locale: 'de-DE',
-    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
+    launchOptions: {
+      executablePath: process.env.CHROMIUM_PATH,
+      // A microphone that beeps, and nobody has to allow it.
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    },
   },
   projects: [
     { name: 'admin', testMatch: 'admin.setup.ts' },
@@ -25,9 +30,23 @@ export default defineConfig({
     { name: 'quer', dependencies: ['admin', 'versionen'], use: { ...phone, viewport: { width: 844, height: 390 } } },
   ],
   // Tests the built app as Express delivers it, including the real headers.
-  webServer: {
-    command: 'npm run build && npm start',
-    url: `http://127.0.0.1:${port}/api/health`,
-    env: { PORT: String(port), DATA_DIR: dataDir, PUBLIC_ORIGIN: `http://127.0.0.1:${port}` },
-  },
+  webServer: [
+    {
+      command: 'node e2e/fake-services.ts',
+      url: `http://127.0.0.1:${whisperPort}/health`,
+      env: { PORT: String(whisperPort) },
+    },
+    {
+      command: 'npm run build && npm start',
+      url: `http://127.0.0.1:${port}/api/health`,
+      env: {
+        PORT: String(port),
+        DATA_DIR: dataDir,
+        PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
+        WHISPER_URL: `http://127.0.0.1:${whisperPort}`,
+        // Whatever is set on this computer must not cost anything here.
+        ELEVENLABS_API_KEY: '',
+      },
+    },
+  ],
 });

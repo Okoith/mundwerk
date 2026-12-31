@@ -1,12 +1,12 @@
 import { MAX_PHOTO_SIZE } from '../../shared/recipe.ts';
 import { upload } from './api.ts';
+import { finished, transact } from './database.ts';
 
 /** Address of a saved photo. The small version is for lists. */
 export const photoUrl = (id: string, small = false) => `/media/${id}${small ? '-klein' : ''}.webp`;
 
 // Photos that are not uploaded yet. Text drafts live in localStorage, which only takes text.
-const DATABASE = 'mundwerk';
-const STORE = 'fotos';
+const PHOTOS = { name: 'mundwerk', stores: ['fotos'] };
 const KEEP = 30 * 24 * 60 * 60 * 1000;
 
 interface StoredPhoto {
@@ -14,29 +14,8 @@ interface StoredPhoto {
   savedAt: number;
 }
 
-const finished = <T>(request: IDBRequest<T>) =>
-  new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-
-async function withStore<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const opening = indexedDB.open(DATABASE, 1);
-  opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
-  const database = await finished(opening);
-  try {
-    const transaction = database.transaction(STORE, mode);
-    const done = new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error);
-    });
-    // Only a completed transaction survives closing the app.
-    const [result] = await Promise.all([finished(action(transaction.objectStore(STORE))), done]);
-    return result;
-  } finally {
-    database.close();
-  }
-}
+const withStore = <T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) =>
+  transact(PHOTOS, mode, (store) => finished(action(store!)));
 
 /** Returns false if the phone does not keep it. */
 export async function keepPhoto(key: string, photo: Blob): Promise<boolean> {

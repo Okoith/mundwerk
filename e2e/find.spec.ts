@@ -170,7 +170,7 @@ test('mark a recipe and find it again', async ({ page }) => {
 });
 
 test('ingredients are suggested, but free text stays', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const name = page.getByLabel('Zutat 1', { exact: true });
   const list = page.getByRole('listbox');
   const options = list.getByRole('option');

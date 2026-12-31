@@ -7,7 +7,7 @@ const statuses: Record<UserStatus, { label: string; look: string }> = {
   locked: { label: 'gesperrt', look: 'bg-rot text-creme' },
 };
 
-function Pill({ look, children }: { look: string; children: ReactNode }) {
+export function Pill({ look, children }: { look: string; children: ReactNode }) {
   return <span className={`rounded-full px-2.5 py-0.5 text-sm font-bold ${look}`}>{children}</span>;
 }
 

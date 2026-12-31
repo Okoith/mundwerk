@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { type InputError, LIMITS, type Recipe, type RecipeContent, sameContent } from '../../../shared/recipe.ts';
 import { ApiError, request } from '../api.ts';
 import { Button } from '../components/Button.tsx';
+import { BackIcon } from '../components/icons.tsx';
 import { FormError, TextArea, TextField } from '../components/fields.tsx';
 import { PortionStepper, portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -39,12 +40,14 @@ interface EditorProps {
   savedText: string;
   discardText: string;
   canDelete?: boolean;
+  /** Only for a recipe that was told: removes the draft and its recording on the server. */
+  onDiscardDraft?: (() => Promise<void>) | undefined;
   /** Field whose photo the person came for, "cover" or "step-1". */
   photoPlace?: string | undefined;
 }
 
 type Question =
-  | { kind: 'discard' | 'delete' | 'gone' }
+  | { kind: 'discard' | 'delete' | 'gone' | 'retell' }
   /** Someone else saved in the meantime. */
   | { kind: 'conflict'; current: Recipe };
 
@@ -60,7 +63,7 @@ export const COVER = 'cover';
  * The one editor for every way to a recipe. It knows nothing about where the content
  * comes from: that is up to "start" and "store".
  */
-export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, photoPlace }: EditorProps) {
+export function Editor({ title, hint, start, store, exit, savedText, discardText, canDelete = false, onDiscardDraft, photoPlace }: EditorProps) {
   const [restored] = useState(() => store.load());
   // Outside of React's state, because saving must see the very last keystroke.
   const draft = useRef<Draft>(restored ?? { ...start, sent: [] });
@@ -229,6 +232,14 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
     });
   }
 
+  function discardDraft(to: string, message?: string) {
+    setQuestion(undefined);
+    void run(async () => {
+      await onDiscardDraft!();
+      leave(to, message);
+    });
+  }
+
   function add(list: 'ingredients' | 'steps') {
     const count = draft.current.form[list].length;
     flushSync(() => {
@@ -254,6 +265,13 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
       {/* What is typed while saving would be lost, so nothing can be typed. */}
       <main ref={content} inert={busy} className="relative min-h-0 flex-1 scroll-py-4 overflow-y-auto">
         <div className="mx-auto max-w-2xl px-seite pt-[max(26px,env(safe-area-inset-top))] pb-7">
+          {onDiscardDraft && (
+            // What was changed stays on the phone, the draft waits on the start page.
+            <Link to={exit} className="-mt-3 mb-1 -ml-1.5 inline-flex min-h-11 items-center gap-1 pr-3 font-bold text-oliv">
+              <BackIcon size={22} />
+              Später prüfen
+            </Link>
+          )}
           <h1 className="text-[31px] leading-[1.1]">{title}</h1>
           <p className="mt-2 mb-4.5 text-braun-leise">{hint}</p>
           {notice && (
@@ -363,12 +381,24 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
               Rezept löschen
             </button>
           )}
+          {onDiscardDraft && (
+            <button
+              type="button"
+              onClick={() => setQuestion({ kind: 'discard' })}
+              className="mt-4.5 min-h-12.5 w-full cursor-pointer font-bold text-rot underline"
+            >
+              Entwurf verwerfen
+            </button>
+          )}
         </div>
       </main>
 
       {question ? (
         <QuestionBar text={questionText(question, discardText)} onStay={() => setQuestion(undefined)}>
-          {question.kind === 'discard' && <AnswerButton onClick={() => leave(exit)}>Verwerfen</AnswerButton>}
+          {question.kind === 'discard' && (
+            <AnswerButton onClick={() => (onDiscardDraft ? discardDraft(exit, 'Entwurf verworfen.') : leave(exit))}>Verwerfen</AnswerButton>
+          )}
+          {question.kind === 'retell' && <AnswerButton onClick={() => discardDraft('/neu')}>Neu erzählen</AnswerButton>}
           {question.kind === 'delete' && <AnswerButton onClick={remove}>Löschen</AnswerButton>}
           {question.kind === 'gone' && (
             <AnswerButton
@@ -425,11 +455,12 @@ export function Editor({ title, hint, start, store, exit, savedText, discardText
                     disabled={busy}
                     onClick={() => {
                       setWaiting(false);
-                      if (isDirty()) setQuestion({ kind: 'discard' });
+                      if (onDiscardDraft) setQuestion({ kind: 'retell' });
+                      else if (isDirty()) setQuestion({ kind: 'discard' });
                       else leave(exit);
                     }}
                   >
-                    Abbrechen
+                    {onDiscardDraft ? 'Neu erzählen' : 'Abbrechen'}
                   </Button>
                   <Button className="min-w-0 flex-1 text-[17px]" disabled={busy || waiting} onClick={save}>
                     {waiting ? 'Wartet auf Fotos …' : busy ? 'Einen Moment …' : 'Speichern'}
@@ -448,6 +479,8 @@ function questionText(question: Question, discardText: string): string {
   switch (question.kind) {
     case 'discard':
       return discardText;
+    case 'retell':
+      return 'Neu erzählen? Dieser Entwurf wird dann mit der Aufnahme verworfen.';
     case 'delete':
       return 'Rezept für alle löschen?';
     case 'gone':

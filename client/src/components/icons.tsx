@@ -83,6 +83,12 @@ export const DownIcon = lineIcon(20, 2.4, <path d="M10 4v11.5M5 10.5l5 5 5-5" />
 
 export const CrossIcon = lineIcon(16, 2.2, <path d="m3.5 3.5 9 9M12.5 3.5l-9 9" />);
 
+export const CheckIcon = lineIcon(38, 4.5, <path d="m8 20 7.500 7.500L30 11" />);
+
+export const PauseIcon = lineIcon(20, 3, <path d="M7 4.500v11M13 4.500v11" />);
+
+export const PlayIcon = lineIcon(20, 2.4, <path d="M6.500 4v12l9.500-6Z" fill="currentColor" />);
+
 export function GripIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">

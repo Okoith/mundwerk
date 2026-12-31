@@ -73,7 +73,7 @@ const barChanges = (page: Page) => page.evaluate(() => (window as unknown as { b
 for (const [name, create] of Object.entries(keyboards)) {
   test(`${name}: the bar makes room for the keyboard and comes back`, async ({ page }) => {
     const keyboard = await create(page);
-    await page.goto('/neu');
+    await page.goto('/neu/schreiben');
     const step = page.getByLabel('Schritt 1', { exact: true });
     await expect(save(page)).toBeVisible();
     await watchBar(page);
@@ -103,7 +103,7 @@ for (const [name, create] of Object.entries(keyboards)) {
 
   test(`${name}: messages stay visible above the keyboard`, async ({ page }) => {
     const keyboard = await create(page);
-    await page.goto('/neu');
+    await page.goto('/neu/schreiben');
     await page.getByLabel('Schritt 1', { exact: true }).fill('Kochen.');
     await save(page).click();
     // The phone opens the keyboard, because the wrong field gets the focus.
@@ -130,7 +130,7 @@ for (const [name, create] of Object.entries(keyboards)) {
 
   test(`${name}: the first tap on save counts`, async ({ page }) => {
     const keyboard = await create(page);
-    await page.goto('/neu');
+    await page.goto('/neu/schreiben');
     await title(page).fill(`Mondsuppe ${Math.random()}`);
     await keyboard.open();
     await expect(save(page)).toHaveCount(0);
@@ -146,7 +146,7 @@ for (const [name, create] of Object.entries(keyboards)) {
 test('on a computer the bar always stays', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport: { width: 1200, height: 900 }, storageState: admin.state, isMobile: false, hasTouch: false });
   const page = await context.newPage();
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   await title(page).click();
   await page.setViewportSize({ width: 1200, height: 450 });
   await page.waitForTimeout(400);
@@ -155,7 +155,7 @@ test('on a computer the bar always stays', async ({ browser, baseURL }) => {
 });
 
 test('a long name can be seen and edited to its end', async ({ page }) => {
-  await page.goto('/neu');
+  await page.goto('/neu/schreiben');
   const before = (await title(page).boundingBox())!.height;
   const name = `${'Sehr lange Suppe mit allem '.repeat(4)}zu Ende`.slice(0, 120);
   await title(page).fill(name);

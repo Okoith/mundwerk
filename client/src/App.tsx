@@ -6,6 +6,7 @@ import { AccountPage } from './pages/AccountPage.tsx';
 import { ClaudePage } from './pages/ClaudePage.tsx';
 import { EditRecipePage, NewRecipePage } from './pages/EditorPages.tsx';
 import { AdminPage } from './pages/AdminPage.tsx';
+import { DraftPage } from './pages/DraftPage.tsx';
 import { FavoritesPage } from './pages/FavoritesPage.tsx';
 import { FirstPasswordPage } from './pages/FirstPasswordPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
@@ -14,8 +15,10 @@ import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
 import { PlaceholderPage } from './pages/PlaceholderPage.tsx';
+import { RecordPage } from './pages/RecordPage.tsx';
 import { RecipePage } from './pages/RecipePage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
+import { SpeechPage } from './pages/SpeechPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
@@ -51,14 +54,16 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
   usePageMemory(main);
   // Before the first list is shown to another person.
   useState(forgetLists);
-  // The editor has its own bar at the bottom.
-  const editing = pathname === '/neu' || /^\/rezepte\/[^/]+\/bearbeiten$/.test(pathname);
+  // Recording and editor fill the screen and have their own buttons at the bottom.
+  const editing = /^\/(neu(\/schreiben)?|entwurf\/[^/]+|rezepte\/[^/]+\/bearbeiten)$/.test(pathname);
   return (
     <ToastProvider>
       <div ref={shell} className="[container-type:size] relative flex h-dvh flex-col">
         {editing ? (
           <Routes>
-            <Route path="/neu" element={<NewRecipePage />} />
+            <Route path="/neu" element={<RecordPage />} />
+            <Route path="/neu/schreiben" element={<NewRecipePage />} />
+            <Route path="/entwurf/:id" element={<DraftPage />} />
             <Route path="/rezepte/:id/bearbeiten" element={<EditRecipePage />} />
           </Routes>
         ) : (
@@ -87,6 +92,7 @@ function Pages({ isAdmin }: { isAdmin: boolean }) {
                 {isAdmin && (
                   <>
                     <Route path="/verwaltung" element={<AdminPage />} />
+                    <Route path="/verwaltung/spracherkennung" element={<SpeechPage />} />
                     <Route path="/verwaltung/papierkorb" element={<TrashPage />} />
                     <Route path="/verwaltung/benutzer" element={<UsersPage />} />
                     <Route path="/verwaltung/benutzer/neu" element={<NewUserPage />} />
