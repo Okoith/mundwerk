@@ -492,6 +492,27 @@ Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" drei Sch
   Konto, ebenso eine abgelaufene Anmeldung. Danach schaltet man sie neu ein. Wer sein Passwort selbst
   ändert, behält sie auf diesem Gerät und verliert sie auf den anderen. Meldet der Dienst eine Adresse als ungültig, wird sie gelöscht.
 
+### Neu in Mundwerk (nicht im Mockup)
+Unter „Mein Konto" steht „Neu in Mundwerk". Die Seite zeigt die letzten drei Updates mit Datum,
+Version und ein bis vier kurzen Punkten.
+
+- Nur was man in der App merkt, in Alltagssprache und mit dem Ort, an dem man es findet. Technisches,
+  Aufräumarbeiten und Neues in der Verwaltung stehen nicht darin. Ein Update ohne solche Punkte
+  bekommt keinen Eintrag und zählt nicht zu den dreien.
+- Gibt es etwas Neues, steht ein Punkt am Kontoknopf auf der Startseite und an „Neu in Mundwerk", bis
+  man die Seite geöffnet hat. Das merkt sich jedes Gerät für sich, je Konto. Wer Mundwerk auf einem
+  Gerät zum ersten Mal öffnet, sieht keinen Punkt. Kein Fenster, keine Mitteilung.
+- Die Texte liegen fest in der App, in einer Datei, das Neueste zuerst. Sie gehen auch ohne Netz, sobald
+  die App läuft. Ein Test prüft Reihenfolge, Länge und dass keine Version über der aus `package.json` liegt.
+
+Die ersten Einträge:
+
+| Version | Datum | Punkte |
+|---|---|---|
+| 2.5.0 | 2. Januar 2027 | Gemeinsam einkaufen: Teil deine Einkaufsliste mit bis zu vier anderen und hakt zusammen ab. · Auf Wunsch sagt dir eine Mitteilung, wenn jemand etwas ergänzt. Einschalten unter „Mein Konto", „Mitteilungen". |
+| 2.4.0 | 31. Dezember 2026 | Mitteilungen, wenn ein Timer abgelaufen ist oder es ein neues Rezept gibt. Einschalten unter „Mein Konto", „Mitteilungen". · Eine Anleitung, wie Mundwerk auf deinen Home-Bildschirm kommt. |
+| 2.3.0 | 31. Dezember 2026 | Rezept fotografieren: Mundwerk liest Kochbuchseiten, Zettel und Screenshots. Zu finden unter „Neu". · Kochmodus: Schritt für Schritt in großer Schrift, mit Timern. |
+
 ### Verwaltung (nicht im Mockup, nur Admin)
 Eine Übersicht mit einer Karte je Bereich. Ein Bereich erscheint erst, wenn er
 funktioniert. Keine Schalter ohne Wirkung.
@@ -940,7 +961,7 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 2. Kochmodus mit Timer
 3. Rezept aus Foto, dazu Kategorien in der Verwaltung, zusammen mit 2.2 in Version 2.3.0
 4. Mitteilungen und Hilfe zum Installieren, Version 2.4.0
-5. Gemeinsam einkaufen, Version 2.5.0
+5. Gemeinsam einkaufen, Version 2.5.0, dazu „Neu in Mundwerk" mit 2.5.1
 
 ### Später, Reihenfolge offen
 Eigene Varianten, Wochenplan, Familienkochbuch als PDF, Import aus Webseite, Bewertungen und
