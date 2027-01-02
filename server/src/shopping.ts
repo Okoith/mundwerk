@@ -4,6 +4,7 @@ import { LIMITS } from '../../shared/recipe.ts';
 import { type Bought, SHOPPING_LIMITS, type Shop, type ShoppingChange, type ShoppingItem, type ShoppingState, makeList } from '../../shared/shopping.ts';
 import { HttpError } from './errors.ts';
 import type { Recipes } from './recipes.ts';
+import { listOf } from './shopping-members.ts';
 import type { User } from './users.ts';
 
 const ID = /^[\w-]{8,64}$/;
@@ -30,7 +31,10 @@ function readChange(value: unknown): ShoppingChange | undefined {
   return undefined;
 }
 
-/** The shopping lists. Everyone only ever gets to their own one, every statement names the user. */
+/**
+ * The shopping lists. Nobody ever names one: it is always the one the person is on at that
+ * moment, and every statement names it.
+ */
 export class ShoppingLists {
   readonly #db: Database;
   readonly #recipes: Recipes;
@@ -46,13 +50,14 @@ export class ShoppingLists {
 
   get(user: User): ShoppingState {
     return this.#db.transaction(() => {
-      const state = this.#read(user);
+      const listId = listOf(this.#db, user.id);
+      const state = this.#read(listId, user);
       // Otherwise the line would be ticked already when it comes back next week.
       const keys = new Set(makeList(state, this.#shop).map(({ key }) => key));
-      const forget = this.#db.prepare('DELETE FROM shopping_ticks WHERE user_id = ? AND item_key = ?');
+      const forget = this.#db.prepare('DELETE FROM shopping_ticks WHERE list_id = ? AND item_key = ?');
       for (const key of Object.keys(state.ticks)) {
         if (keys.has(key)) continue;
-        forget.run(user.id, key);
+        forget.run(listId, key);
         delete state.ticks[key];
       }
       return state;
@@ -66,21 +71,23 @@ export class ShoppingLists {
     this.#db.transaction(() => {
       // Refuses what is gone or in the trash.
       this.#recipes.get(id, user);
-      const others = this.#db.prepare<[string, string], number>('SELECT count(*) FROM shopping_recipes WHERE user_id = ? AND recipe_id <> ?').pluck().get(user.id, id)!;
+      const listId = listOf(this.#db, user.id);
+      const others = this.#db.prepare<[string, string], number>('SELECT count(*) FROM shopping_recipes WHERE list_id = ? AND recipe_id <> ?').pluck().get(listId, id)!;
       if (others >= SHOPPING_LIMITS.recipes) throw new HttpError(409, `Mehr als ${SHOPPING_LIMITS.recipes} Rezepte passen nicht auf die Liste. Nimm erst eins herunter.`);
       this.#db
-        .prepare('INSERT INTO shopping_recipes (user_id, recipe_id, portions, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET portions = excluded.portions')
-        .run(user.id, id, portions, this.#iso());
+        .prepare('INSERT INTO shopping_recipes (list_id, recipe_id, portions, added_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET portions = excluded.portions')
+        .run(listId, id, portions, user.id, this.#iso());
     })();
   }
 
   removeRecipe(id: string, user: User): void {
-    this.#db.prepare('DELETE FROM shopping_recipes WHERE user_id = ? AND recipe_id = ?').run(user.id, id);
+    this.#db.prepare('DELETE FROM shopping_recipes WHERE list_id = ? AND recipe_id = ?').run(listOf(this.#db, user.id), id);
   }
 
   clear(user: User): void {
     this.#db.transaction(() => {
-      for (const table of ['shopping_recipes', 'shopping_items', 'shopping_ticks']) this.#db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(user.id);
+      const listId = listOf(this.#db, user.id);
+      for (const table of ['shopping_recipes', 'shopping_items', 'shopping_ticks']) this.#db.prepare(`DELETE FROM ${table} WHERE list_id = ?`).run(listId);
     })();
   }
 
@@ -92,6 +99,8 @@ export class ShoppingLists {
   apply(changes: unknown, user: User): number {
     if (!Array.isArray(changes) || changes.length > SHOPPING_LIMITS.changes) throw new HttpError(400, 'Diese Änderung geht so nicht.');
     return this.#db.transaction(() => {
+      // Wherever the person was when it happened: it goes to the list they are on now.
+      const listId = listOf(this.#db, user.id);
       let dropped = 0;
       for (const raw of changes) {
         const change = readChange(raw);
@@ -100,7 +109,7 @@ export class ShoppingLists {
           continue;
         }
         const { changes: isNew } = this.#db.prepare('INSERT OR IGNORE INTO shopping_changes (user_id, id, created_at) VALUES (?, ?, ?)').run(user.id, change.id, this.#iso());
-        if (isNew && !this.#make(change, user)) dropped += 1;
+        if (isNew && !this.#make(change, listId, user)) dropped += 1;
       }
       return dropped;
     })();
@@ -110,41 +119,41 @@ export class ShoppingLists {
     this.#db.prepare('DELETE FROM shopping_changes WHERE created_at < ?').run(new Date(this.#now() - REMEMBERED).toISOString());
   }
 
-  #make(change: ShoppingChange, { id: userId }: User): boolean {
+  #make(change: ShoppingChange, listId: string, { id: userId }: User): boolean {
     switch (change.type) {
       case 'tick':
         this.#db
-          .prepare('INSERT INTO shopping_ticks (user_id, item_key, amounts) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET amounts = excluded.amounts')
-          .run(userId, change.key, JSON.stringify(change.amounts));
+          .prepare('INSERT INTO shopping_ticks (list_id, item_key, amounts, ticked_by) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET amounts = excluded.amounts, ticked_by = excluded.ticked_by')
+          .run(listId, change.key, JSON.stringify(change.amounts), userId);
         return true;
       case 'untick':
-        this.#db.prepare('DELETE FROM shopping_ticks WHERE user_id = ? AND item_key = ?').run(userId, change.key);
+        this.#db.prepare('DELETE FROM shopping_ticks WHERE list_id = ? AND item_key = ?').run(listId, change.key);
         return true;
       case 'remove':
-        this.#db.prepare('DELETE FROM shopping_items WHERE user_id = ? AND id = ?').run(userId, change.itemId);
+        this.#db.prepare('DELETE FROM shopping_items WHERE list_id = ? AND id = ?').run(listId, change.itemId);
         return true;
       case 'add': {
-        const count = this.#db.prepare<[string], number>('SELECT count(*) FROM shopping_items WHERE user_id = ?').pluck().get(userId)!;
+        const count = this.#db.prepare<[string], number>('SELECT count(*) FROM shopping_items WHERE list_id = ?').pluck().get(listId)!;
         if (count >= SHOPPING_LIMITS.items) return false;
-        this.#db.prepare('INSERT OR IGNORE INTO shopping_items (user_id, id, text, created_at) VALUES (?, ?, ?, ?)').run(userId, change.item.id, change.item.text, this.#iso());
+        this.#db.prepare('INSERT OR IGNORE INTO shopping_items (list_id, id, text, added_by, created_at) VALUES (?, ?, ?, ?, ?)').run(listId, change.item.id, change.item.text, userId, this.#iso());
         return true;
       }
     }
   }
 
-  #read(user: User): ShoppingState {
+  #read(listId: string, user: User): ShoppingState {
     const recipes = this.#db
       .prepare<[string], { recipe_id: string; portions: number }>(
         `SELECT recipe_id, portions FROM shopping_recipes JOIN recipes ON recipes.id = recipe_id
-         WHERE user_id = ? AND deleted_at IS NULL ORDER BY shopping_recipes.created_at, recipe_id`,
+         WHERE list_id = ? AND deleted_at IS NULL ORDER BY shopping_recipes.created_at, recipe_id`,
       )
-      .all(user.id)
+      .all(listId)
       .map(({ recipe_id, portions }) => {
         const { id, title, coverImageId, illustrationId, isPainting, basePortions, ingredients } = this.#recipes.get(recipe_id, user);
         return { id, title, coverImageId, illustrationId, isPainting, basePortions, ingredients, portions };
       });
-    const items = this.#db.prepare<[string], ShoppingItem>('SELECT id, text FROM shopping_items WHERE user_id = ? ORDER BY rowid').all(user.id);
-    const ticks = this.#db.prepare<[string], { item_key: string; amounts: string }>('SELECT item_key, amounts FROM shopping_ticks WHERE user_id = ?').all(user.id);
+    const items = this.#db.prepare<[string], ShoppingItem>('SELECT id, text FROM shopping_items WHERE list_id = ? ORDER BY rowid').all(listId);
+    const ticks = this.#db.prepare<[string], { item_key: string; amounts: string }>('SELECT item_key, amounts FROM shopping_ticks WHERE list_id = ?').all(listId);
     return { recipes, items, ticks: Object.fromEntries(ticks.map(({ item_key: key, amounts }) => [key, JSON.parse(amounts) as Bought])) };
   }
 

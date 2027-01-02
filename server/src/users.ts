@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import { SearchIndex } from './search.ts';
+import { startList } from './shopping-members.ts';
 
 export interface User {
   id: string;
@@ -61,12 +62,16 @@ export class Users {
   create(name: string, startPasswordHash: string, isAdmin: boolean): User {
     this.requireFreeName(name);
     const id = randomUUID();
-    this.#db
-      .prepare(
-        `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
-         VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
-      )
-      .run(id, name, textKey(name), startPasswordHash, isAdmin ? 1 : 0, new Date().toISOString());
+    const time = new Date().toISOString();
+    this.#db.transaction(() => {
+      this.#db
+        .prepare(
+          `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
+        )
+        .run(id, name, textKey(name), startPasswordHash, isAdmin ? 1 : 0, time);
+      startList(this.#db, id, time);
+    })();
     return this.byId(id)!;
   }
 
