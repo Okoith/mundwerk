@@ -17,6 +17,17 @@ async function expectDots(page: Page, isNew: boolean) {
   await expectUsable(page);
 }
 
+async function read(page: Page) {
+  await entry(page, true).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Neu in Mundwerk');
+}
+
+const logInAs = async (page: Page, name: string, password: string) => {
+  await page.getByRole('button', { name: 'Abmelden' }).click();
+  await login(page, name, password);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Was kochen wir heute?');
+};
+
 /** What the device has kept about news, for the account that is logged in. */
 const keep = (page: Page, version: string | null) =>
   page.evaluate((version) => {
@@ -56,7 +67,7 @@ test('whoever comes from 2.5.0 sees the dot until the page was open, and again w
   // The same as if an update had come after the one that was read about.
   await keep(page, '2.4.0');
   await expectDots(page, true);
-  await entry(page, true).click();
+  await read(page);
   await expectDots(page, false);
 });
 
@@ -65,14 +76,11 @@ test('two accounts on one device each have their own dot', async ({ page }) => {
   await keep(page, null);
   await expectDots(page, true);
   // Anna logs out without having read it. For the admin this device is new.
-  await page.getByRole('button', { name: 'Abmelden' }).click();
-  await login(page, admin.name, admin.password);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Mein Konto');
+  await logInAs(page, admin.name, admin.password);
   await expectDots(page, false);
-  await page.getByRole('button', { name: 'Abmelden' }).click();
-  await login(page, anna, 'kochen-macht-spass');
+  await logInAs(page, anna, 'kochen-macht-spass');
   await expectDots(page, true);
-  await entry(page, true).click();
+  await read(page);
   await expectDots(page, false);
 });
 
