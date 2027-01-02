@@ -256,8 +256,10 @@ test('nothing jumps and nothing moves under the finger while the other one is bu
   after.forEach((y, index) => expect(Math.abs(y - before[index]!)).toBeLessThanOrEqual(1));
 
   // A finger rests on a line. What the other one does waits until it has gone.
+  // Across, the lines do not begin at the edge.
+  const x = anna.viewportSize()!.width / 2;
   const finger = await anna.context().newCDPSession(anna);
-  const touch = (type: 'touchStart' | 'touchEnd', y = 0) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ x: 100, y }] : [] });
+  const touch = (type: 'touchStart' | 'touchEnd', y = 0) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [{ x, y }] : [] });
   const held = await top('Ding 16');
   await touch('touchStart', held + 20);
   const news = anna.waitForResponse((response) => /\/api\/shopping\?/.test(response.url()) && response.status() === 200);
@@ -286,11 +288,11 @@ test('nothing jumps and nothing moves under the finger while the other one is bu
   await change(ben, baseURL!, tick('Ding 17'));
   await anna.evaluate(() => (window as unknown as { moved: Promise<void> }).moved);
   const count = await done(anna).count();
-  await anna.touchscreen.tap(100, target);
+  await anna.touchscreen.tap(x, target);
   await anna.waitForTimeout(700);
   await expect(done(anna)).toHaveCount(count);
   // Now it is meant.
-  await anna.touchscreen.tap(100, target);
+  await anna.touchscreen.tap(x, target);
   await expect(done(anna)).toHaveCount(count + 1);
   await expectUsable(anna);
   await ben.context().close();
