@@ -43,6 +43,8 @@ ohne Rückfrage übernommen.
 - Jeder Pull Request mit App-Änderung erhöht die Version in `package.json` und
   `package-lock.json` (`npm version --no-git-tag-version 1.3.2`). Vorne steht die
   Baustufe, hinten wird gezählt: 1.3.1, 1.3.2, mit Stufe 1.4 dann 1.4.0.
+- Merkt man in der App etwas davon, bekommt „Neu in Mundwerk" im selben Pull Request einen Eintrag
+  (Spec, Abschnitt 3). Die Texte im Pull Request zeigen, damit Okoith sie liest.
 - Am Ende auflisten: was läuft, was fehlt, was Okoith am Handy testen soll.
 - Neue Abhängigkeiten begründen. Drag-and-drop, Icons und Datumsformat gehen ohne.
 - Angaben zu fremden APIs in der offiziellen Dokumentation nachschlagen.
