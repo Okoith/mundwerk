@@ -3,6 +3,7 @@ import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
 import { OpenDrafts } from '../components/OpenDrafts.tsx';
+import { Invitations } from '../components/Invitations.tsx';
 import { InstallCard } from '../components/InstallCard.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Button, ButtonLink } from '../components/Button.tsx';
@@ -54,6 +55,7 @@ export function HomePage() {
 
       <section className="mx-auto max-w-2xl px-seite pt-5 pb-7">
         <UpdateNotice />
+        <Invitations />
         <InstallCard />
         <OpenDrafts />
         {!recipes ? (

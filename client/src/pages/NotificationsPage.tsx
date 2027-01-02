@@ -72,7 +72,7 @@ function Choices() {
   }, []);
 
   if (wishes === undefined) return <LoadState error={loadError} onRetry={() => void load()} />;
-  const now: PushWishes = wishes ?? { timers: false, recipes: false };
+  const now: PushWishes = wishes ?? { timers: false, recipes: false, shopping: false };
   const change = (part: Partial<PushWishes>) => {
     setNote('');
     return run(() => changePush({ ...now, ...part }));
@@ -100,6 +100,9 @@ function Choices() {
         </OptionCard>
         <OptionCard type="checkbox" title="Neues Rezept in der Familie" checked={now.recipes} disabled={busy || isDenied} onChange={() => change({ recipes: !now.recipes })}>
           Zehn Minuten nachdem jemand anders eins gespeichert hat. Nachts wartet die Mitteilung bis 8 Uhr.
+        </OptionCard>
+        <OptionCard type="checkbox" title="Gemeinsame Einkaufsliste" checked={now.shopping} disabled={busy || isDenied} onChange={() => change({ shopping: !now.shopping })}>
+          Wenn dich jemand einlädt oder etwas auf eure Liste schreibt. Mehreres kommt zusammen, und nachts wartet es bis 8 Uhr.
         </OptionCard>
       </div>
       <FormError message={error} />

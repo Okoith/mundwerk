@@ -418,7 +418,7 @@ function TimerHint({ onClose }: { onClose(): void }) {
           type="button"
           disabled={busy}
           className={`${dark} disabled:opacity-60`}
-          onClick={() => run(async () => (await changePush({ timers: true, recipes: wishes?.recipes ?? false }), close()))}
+          onClick={() => run(async () => (await changePush({ timers: true, recipes: wishes?.recipes ?? false, shopping: wishes?.shopping ?? false }), close()))}
         >
           Mitteilungen einschalten
         </button>

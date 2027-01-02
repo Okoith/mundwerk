@@ -105,6 +105,8 @@ export async function startApi(t: TestContext, options: Partial<ServiceOptions> 
   function addUser(name: string, { isAdmin = false, waiting = false }: AccountOptions = {}) {
     const user = users.create(name, passwordHash, isAdmin);
     users.setPassword(user.id, passwordHash, { isStartPassword: waiting });
+    // Accounts are made by the real clock, everything else in a test by this one.
+    db.prepare('UPDATE shopping_members SET joined_at = ? WHERE user_id = ?').run(new Date(clock.time).toISOString(), user.id);
     return user;
   }
 

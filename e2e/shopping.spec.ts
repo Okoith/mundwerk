@@ -108,6 +108,8 @@ test('recipes and own entries become one list in the order of the shop', async (
   await page.request.delete(`/api/recipes/${cake}`, { headers: { Origin: baseURL! } });
   await page.reload();
   await expect(page.getByText('Noch 1 von 1 Einträgen offen')).toBeVisible();
+  // Right after something has moved, taps do not count. Nobody is as fast as this test.
+  await page.waitForTimeout(500);
 
   await page.getByRole('button', { name: 'Liste leeren' }).click();
   await page.getByRole('button', { name: 'Liste behalten' }).click();

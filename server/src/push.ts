@@ -2,9 +2,11 @@ import { ECDH, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { PUSH_LIMITS, type PushMessage, type PushState } from '../../shared/push.ts';
 import { LIMITS, isId } from '../../shared/recipe.ts';
+import { nameList } from '../../shared/shopping.ts';
 import { HttpError } from './errors.ts';
 import { requirePushAddress } from './push-address.ts';
 import type { Outcome, PushSender, Receiver } from './push-sender.ts';
+import type { ListNews, ShoppingLists } from './shopping.ts';
 import { RateLimit } from './throttle.ts';
 import type { User } from './users.ts';
 
@@ -51,6 +53,7 @@ interface DeviceRow extends Receiver {
   user_id: string;
   wants_timers: number;
   wants_recipes: number;
+  wants_shopping: number;
   timers_order: number;
 }
 
@@ -68,7 +71,9 @@ interface TimerRow {
 interface OutboxRow {
   id: number;
   device_id: string;
-  kind: 'timer' | 'recipes';
+  kind: 'timer' | 'recipes' | 'invite' | 'shopping';
+  /** What it is about, if that can be over before it goes out. */
+  subject: string | null;
   message: string;
   due_at: number;
   expires_at: number;
@@ -99,6 +104,17 @@ export function newsMessage(news: News[]): PushMessage {
   };
 }
 
+export const inviteMessage = (id: string, from: string): PushMessage => ({ title: 'Gemeinsam einkaufen', body: `${from} möchte mit dir einkaufen.`, path: '/einkauf', tag: `einladung-${id}` });
+
+/** All of them if they are few. Otherwise the last place says how many more. */
+const someOf = (texts: string[], max: number) => nameList(texts.length > max ? [...texts.slice(0, max - 1), `${texts.length - max + 1} weitere`] : texts);
+
+export function shoppingMessage({ entries }: Pick<ListNews, 'entries'>, tag: string): PushMessage {
+  // The services take 4 KB for everything together.
+  const max = entries.length > 1 ? 3 : 6;
+  return { title: 'Einkaufsliste', body: entries.map(({ author, texts }) => `${author} hat ergänzt: ${someOf(texts, max)}`).join('. '), path: '/einkauf', tag };
+}
+
 const incomplete = () => new HttpError(400, 'Das kam unvollständig an. Versuch es noch einmal.');
 const isKey = (value: unknown, bytes: number): value is string =>
   typeof value === 'string' && /^[\w-]+$/.test(value) && Buffer.from(value, 'base64url').length === bytes;
@@ -120,6 +136,7 @@ function readSubscription(value: unknown): Receiver {
 interface PushOptions {
   db: Database;
   sender: PushSender;
+  shopping: ShoppingLists;
   now: () => number;
 }
 
@@ -130,28 +147,31 @@ interface PushOptions {
 export class Push {
   readonly #db: Database;
   readonly #sender: PushSender;
+  readonly #shopping: ShoppingLists;
   readonly #now: () => number;
   readonly #tests: RateLimit;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<void> | undefined;
   #isStopped = true;
 
-  constructor({ db, sender, now }: PushOptions) {
+  constructor({ db, sender, shopping, now }: PushOptions) {
     this.#db = db;
     this.#sender = sender;
+    this.#shopping = shopping;
     this.#now = now;
     this.#tests = new RateLimit(10, 10 * MINUTE, now);
   }
 
   state(session: string): PushState {
     const device = this.#device(session);
-    return { publicKey: this.#sender.publicKey, device: device ? { timers: device.wants_timers === 1, recipes: device.wants_recipes === 1 } : null };
+    return { publicKey: this.#sender.publicKey, device: device ? { timers: device.wants_timers === 1, recipes: device.wants_recipes === 1, shopping: device.wants_shopping === 1 } : null };
   }
 
   /** Switches on or changes what this phone gets. */
   register(session: string, user: User, input: Record<string, unknown>): void {
-    const { timers, recipes } = input;
-    if (typeof timers !== 'boolean' || typeof recipes !== 'boolean' || (!timers && !recipes)) throw incomplete();
+    // An app from before 2.5.0 does not know the third switch and must not change it.
+    const { timers, recipes, shopping = this.#device(session)?.wants_shopping === 1 } = input;
+    if (typeof timers !== 'boolean' || typeof recipes !== 'boolean' || typeof shopping !== 'boolean' || (!timers && !recipes && !shopping)) throw incomplete();
     const { endpoint, p256dh, auth } = readSubscription(input.subscription);
     this.#db.transaction(() => {
       const other = this.#db.prepare<[string, string], DeviceRow>('SELECT * FROM push_devices WHERE endpoint = ? AND session_hash <> ?').get(endpoint, session);
@@ -162,12 +182,12 @@ export class Push {
       }
       this.#db
         .prepare(
-          `INSERT INTO push_devices (id, session_hash, user_id, endpoint, p256dh, auth, wants_timers, wants_recipes, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO push_devices (id, session_hash, user_id, endpoint, p256dh, auth, wants_timers, wants_recipes, wants_shopping, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (session_hash) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth,
-             wants_timers = excluded.wants_timers, wants_recipes = excluded.wants_recipes`,
+             wants_timers = excluded.wants_timers, wants_recipes = excluded.wants_recipes, wants_shopping = excluded.wants_shopping`,
         )
-        .run(randomUUID(), session, user.id, endpoint, p256dh, auth, Number(timers), Number(recipes), new Date(this.#now()).toISOString());
+        .run(randomUUID(), session, user.id, endpoint, p256dh, auth, Number(timers), Number(recipes), Number(shopping), new Date(this.#now()).toISOString());
       if (!timers) this.#db.prepare('DELETE FROM push_timers WHERE device_id = ?').run(this.#device(session)!.id);
     })();
   }
@@ -229,6 +249,11 @@ export class Push {
     if (outcome !== 'sent') throw new HttpError(502, 'Der Dienst für Mitteilungen antwortet gerade nicht. Versuch es in ein paar Minuten noch einmal.');
   }
 
+  /** Called while the invitation is being saved. What else has to happen waits until it is. */
+  addInvite({ id, toUserId, from }: { id: string; toUserId: string; from: string }): void {
+    for (const deviceId of this.#shoppers(toUserId)) this.#enqueue(deviceId, 'invite', inviteMessage(id, from), this.#now() + DAY, id);
+  }
+
   start(): void {
     this.#isStopped = false;
     this.wake();
@@ -260,6 +285,7 @@ export class Push {
   async #work(): Promise<number> {
     this.#collectTimers();
     this.#collectNews();
+    this.#collectShopping();
     const due = this.#db.transaction(() => {
       const rows = this.#db.prepare<[number], OutboxRow>('SELECT * FROM push_outbox WHERE due_at <= ? ORDER BY id').all(this.#now());
       // Gone before the first byte is sent. If the server dies now, one is lost, but none comes twice.
@@ -303,24 +329,40 @@ export class Push {
     })();
   }
 
-  #enqueue(deviceId: string, kind: OutboxRow['kind'], message: PushMessage, expiresAt: number): void {
+  #collectShopping(): void {
+    const now = this.#now();
+    this.#db.transaction(() => {
+      const due = this.#shopping.newsDueAt();
+      if (due === null || due > now || endOfNight(now) !== undefined) return;
+      for (const news of this.#shopping.takeNews()) {
+        const message = shoppingMessage(news, `einkauf-${randomUUID()}`);
+        for (const deviceId of this.#shoppers(news.userId)) this.#enqueue(deviceId, 'shopping', message, now + DAY, news.listId);
+      }
+    })();
+  }
+
+  readonly #shoppers = (userId: string): string[] => this.#db.prepare<[string], string>('SELECT id FROM push_devices WHERE user_id = ? AND wants_shopping = 1').pluck().all(userId);
+
+  #enqueue(deviceId: string, kind: OutboxRow['kind'], message: PushMessage, expiresAt: number, subject: string | null = null): void {
     this.#db
-      .prepare('INSERT INTO push_outbox (device_id, kind, message, due_at, expires_at) VALUES (?, ?, ?, ?, ?)')
-      .run(deviceId, kind, JSON.stringify(message), this.#now(), expiresAt);
+      .prepare('INSERT INTO push_outbox (device_id, kind, subject, message, due_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(deviceId, kind, subject, JSON.stringify(message), this.#now(), expiresAt);
   }
 
   async #deliver(row: OutboxRow): Promise<void> {
     const now = this.#now();
     if (now > row.expires_at) return;
     // Another try can fall into the night.
-    const morning = row.kind === 'recipes' ? endOfNight(now) : undefined;
+    const morning = row.kind === 'timer' ? undefined : endOfNight(now);
     if (morning !== undefined) return this.#postpone(row, morning, row.attempts);
     // Nobody has opened the app for so long that the session is over.
     const device = this.#db
       .prepare<[string, string], DeviceRow>('SELECT push_devices.* FROM push_devices JOIN sessions ON token_hash = session_hash WHERE id = ? AND expires_at > ?')
       .get(row.device_id, new Date(now).toISOString());
     if (!device) return;
-    const outcome = await this.#sender.send(device, JSON.parse(row.message) as PushMessage, { ttl: (row.expires_at - now) / SECOND, isUrgent: row.kind === 'timer' });
+    // Withdrawn, answered, left, or on the screen by now.
+    if ((row.kind === 'invite' || row.kind === 'shopping') && !(device.wants_shopping === 1 && this.#shopping.isCurrent(row.kind, row.subject!, device.user_id))) return;
+    const outcome = await this.#sender.send(device, JSON.parse(row.message) as PushMessage, { ttl: (row.expires_at - now) / SECOND, isUrgent: row.kind === 'timer' || row.kind === 'invite' });
     this.#settle(row, device, outcome);
   }
 
@@ -333,14 +375,14 @@ export class Push {
     if (attempts < MAX_ATTEMPTS && next <= row.expires_at) this.#postpone(row, next, attempts);
   }
 
-  #postpone({ device_id: deviceId, kind, message, expires_at: expiresAt }: OutboxRow, dueAt: number, attempts: number): void {
+  #postpone({ device_id: deviceId, kind, subject, message, expires_at: expiresAt }: OutboxRow, dueAt: number, attempts: number): void {
     // The phone may have logged out while the request was running.
     this.#db
       .prepare(
-        `INSERT INTO push_outbox (device_id, kind, message, due_at, expires_at, attempts)
-         SELECT id, ?, ?, ?, ?, ? FROM push_devices WHERE id = ?`,
+        `INSERT INTO push_outbox (device_id, kind, subject, message, due_at, expires_at, attempts)
+         SELECT id, ?, ?, ?, ?, ?, ? FROM push_devices WHERE id = ?`,
       )
-      .run(kind, message, dueAt, expiresAt, attempts, deviceId);
+      .run(kind, subject, message, dueAt, expiresAt, attempts, deviceId);
   }
 
   #pause(): number {
@@ -348,7 +390,10 @@ export class Push {
     const first = (table: string, where = '') => this.#db.prepare<[], number | null>(`SELECT min(due_at) FROM ${table} ${where}`).pluck().get() ?? null;
     const oldest = this.#oldestNews();
     const news = oldest === null ? null : Math.max(oldest + NEWS_DELAY, now);
-    const times = [first('push_timers', 'WHERE is_sent = 0'), first('push_outbox'), news === null ? null : (endOfNight(news) ?? news)];
+    const due = this.#shopping.newsDueAt();
+    const shopping = due === null ? null : Math.max(due, now);
+    const byDay = [news, shopping].map((time) => (time === null ? null : (endOfNight(time) ?? time)));
+    const times = [first('push_timers', 'WHERE is_sent = 0'), first('push_outbox'), ...byDay];
     return Math.min(LONGEST_SLEEP, ...times.flatMap((time) => (time === null ? [] : Math.max(0, time - now))));
   }
 

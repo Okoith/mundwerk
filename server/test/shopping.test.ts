@@ -1,27 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { type TestContext, test } from 'node:test';
-import type { ShoppingState } from '../../shared/shopping.ts';
-import { DAY, type Phone, startApi } from './api-helpers.ts';
-
-const note = (title: string, ingredients: object[] = [{ amount: 500, unit: 'g', name: 'Mehl' }]) => ({ title, description: '', minutes: null, basePortions: 4, tags: [], coverImageId: null, ingredients, steps: [] });
-
-async function market(t: TestContext) {
-  const api = await startApi(t);
-  const [cook, other] = [await api.member('Topflappen'), await api.member('Nudelholz')];
-  async function save(title: string, ingredients?: object[], who: Phone = cook, id: string = randomUUID(), baseVersion: string | null = null) {
-    api.clock.time += 1000;
-    const { status, body } = await who.send('PUT', `/recipes/${id}`, { baseVersion, recipe: note(title, ingredients) });
-    assert.equal(status, 200, JSON.stringify(body));
-    return body as { id: string; updatedAt: string };
-  }
-  const put = (id: string, portions: unknown = 4, who: Phone = cook) => who.send('PUT', `/shopping/recipes/${id}`, { portions });
-  const list = async (who: Phone = cook): Promise<ShoppingState> => (await who.send('GET', '/shopping')).body;
-  const send = (changes: unknown, who: Phone = cook) => who.send('POST', '/shopping/changes', { changes });
-  const add = (text: string, itemId: string = randomUUID(), id: string = randomUUID()) => ({ id, type: 'add', item: { id: itemId, text } });
-  const tick = (key: string, amounts = {}, id: string = randomUUID()) => ({ id, type: 'tick', key, amounts });
-  return { ...api, cook, other, save, put, list, send, add, tick };
-}
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { config } from '../src/config.ts';
+import { openDatabase } from '../src/db.ts';
+import type { User } from '../src/users.ts';
+import { DAY, testServices } from './api-helpers.ts';
+import { tempDir } from './helpers.ts';
+import { market } from './shopping-helpers.ts';
 
 test('a recipe is on the list once, with the portions chosen last and as it is now', async (t) => {
   const { save, put, list } = await market(t);
@@ -142,4 +129,58 @@ test('remembers what has arrived for a while, not for ever', async (t) => {
   clock.time += 61 * DAY;
   services.shopping.cleanUp();
   assert.equal(db.prepare('SELECT count(*) FROM shopping_changes').pluck().get(), 0);
+});
+
+test('a database from 2.4.0 keeps every list, and what its phones have not sent yet still arrives', async (t) => {
+  const old = tempDir(t);
+  for (const name of fs.readdirSync(config.migrationsDir)) if (name < '015') fs.copyFileSync(path.join(config.migrationsDir, name), path.join(old, name));
+  const dataDir = tempDir(t);
+  const before = openDatabase(dataDir, old).db;
+  const time = '2026-12-31T12:00:00.000Z';
+  const [ada, ben, cleo] = ['a', 'b', 'c'].map((letter) => `${letter}0000000-0000-4000-8000-000000000000`) as [string, string, string];
+  for (const [id, name] of [[ada, 'Ada'], [ben, 'Ben'], [cleo, 'Cleo']] as const) {
+    before.prepare('INSERT INTO users (id, name, name_key, password_hash, must_change_password, active, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)').run(id, name, name.toLowerCase(), 'x', id === cleo ? 0 : 1, time);
+  }
+  const [soup, cake] = [randomUUID(), randomUUID()];
+  for (const [id, title] of [[soup, 'Mondsuppe'], [cake, 'Mondkuchen']] as const) {
+    before.prepare('INSERT INTO recipes (id, title, author_id, base_portions, created_at, updated_at) VALUES (?, ?, ?, 4, ?, ?)').run(id, title, ada, time, time);
+  }
+  const recipe = before.prepare('INSERT INTO shopping_recipes (user_id, recipe_id, portions, created_at) VALUES (?, ?, ?, ?)');
+  recipe.run(ada, soup, 6, '2026-12-31T12:00:02.000Z');
+  recipe.run(ada, cake, 4, '2026-12-31T12:00:01.000Z');
+  recipe.run(ben, soup, 2, time);
+  // Written down in turns, and with an id that both phones happen to use.
+  const item = before.prepare('INSERT INTO shopping_items (user_id, id, text, created_at) VALUES (?, ?, ?, ?)');
+  const notes = [[ada, 'zzzzzzzz', 'Milch'], [ben, 'same-id-1', 'Brot'], [ada, 'aaaaaaaa', 'Eier'], [cleo, 'cccccccc', 'Kerzen'], [ada, 'same-id-1', 'Seife'], [ben, 'bbbbbbbb', 'Tee']] as const;
+  for (const [user, id, text] of notes) item.run(user, id, text, time);
+  const tick = before.prepare('INSERT INTO shopping_ticks (user_id, item_key, amounts) VALUES (?, ?, ?)');
+  tick.run(ada, 'eigen:zzzzzzzz', '{}');
+  tick.run(ben, 'eigen:same-id-1', '{}');
+  tick.run(ben, 'zutat:mehl', '{"g":500}');
+  before.prepare('INSERT INTO shopping_changes (user_id, id, created_at) VALUES (?, ?, ?)').run(ada, 'sent-before', time);
+  // A phone with both switches on, and a message that is waiting for the morning.
+  before.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run('s', ada, '2099-01-01T00:00:00.000Z', time);
+  before.prepare("INSERT INTO push_devices (id, session_hash, user_id, endpoint, p256dh, auth, wants_timers, wants_recipes, created_at) VALUES ('d', 's', ?, 'e', 'p', 'a', 1, 1, ?)").run(ada, time);
+  before.prepare("INSERT INTO push_outbox (id, device_id, kind, message, due_at, expires_at, attempts) VALUES (7, 'd', 'recipes', '{}', 1, 2, 3)").run();
+  before.close();
+
+  const { db, applied } = openDatabase(dataDir, config.migrationsDir);
+  t.after(() => db.close());
+  assert.equal(applied[0], '015-shared-shopping.sql');
+  assert.deepEqual(db.prepare('SELECT count(*), count(DISTINCT list_id), (SELECT count(*) FROM shopping_lists) FROM shopping_members').raw().get(), [3, 3, 3]);
+  const rows = (table: string, columns: string, order: string) => db.prepare(`SELECT user_id, ${columns} FROM ${table} JOIN shopping_members USING (list_id) ORDER BY ${order}`).raw().all();
+  assert.deepEqual(rows('shopping_items', 'id, text', 'shopping_items.rowid'), notes);
+  assert.deepEqual(rows('shopping_recipes', 'recipe_id, portions', 'user_id, created_at'), [[ada, cake, 4], [ada, soup, 6], [ben, soup, 2]]);
+  assert.deepEqual(rows('shopping_ticks', 'item_key, amounts', 'user_id, item_key'), [[ada, 'eigen:zzzzzzzz', '{}'], [ben, 'eigen:same-id-1', '{}'], [ben, 'zutat:mehl', '{"g":500}']]);
+
+  assert.deepEqual(db.prepare('SELECT wants_timers, wants_recipes, wants_shopping FROM push_devices').raw().all(), [[1, 1, 0]]);
+  assert.deepEqual(db.prepare('SELECT id, device_id, kind, subject, message, due_at, expires_at, attempts FROM push_outbox').raw().all(), [[7, 'd', 'recipes', null, '{}', 1, 2, 3]]);
+
+  // Ada's phone was off: it sends again what had arrived, and what never did.
+  const { shopping } = testServices({ db, dataDir });
+  const person = { id: ada } as User;
+  const changes = [{ id: 'sent-before', type: 'remove', itemId: 'aaaaaaaa' }, { id: 'not-sent-yet', type: 'add', item: { id: 'dddddddd', text: 'Streichhölzer' } }, { id: 'not-sent-either', type: 'remove', itemId: 'same-id-1' }];
+  assert.equal(shopping.apply(changes, person), 0);
+  assert.deepEqual(shopping.get(person).items.map(({ text }) => text), ['Milch', 'Eier', 'Streichhölzer']);
+  assert.deepEqual(shopping.get({ id: ben } as User).items.map(({ text }) => text), ['Brot', 'Tee']);
 });

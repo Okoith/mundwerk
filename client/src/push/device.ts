@@ -24,7 +24,7 @@ let wishes: PushWishes | null | undefined;
 const listeners = new Set<() => void>();
 
 function set(next: PushWishes | null | undefined): void {
-  if (next?.timers === wishes?.timers && next?.recipes === wishes?.recipes && (next === undefined) === (wishes === undefined)) return;
+  if (next?.timers === wishes?.timers && next?.recipes === wishes?.recipes && next?.shopping === wishes?.shopping && (next === undefined) === (wishes === undefined)) return;
   wishes = next;
   for (const listener of listeners) listener();
 }
@@ -92,7 +92,7 @@ export class DeniedError extends Error {}
 
 /** Must be called within a tap, otherwise the browser does not ask for permission. */
 export async function changePush(wanted: PushWishes): Promise<void> {
-  if (!wanted.timers && !wanted.recipes) return turnOff();
+  if (!wanted.timers && !wanted.recipes && !wanted.shopping) return turnOff();
   // Before anything else: a request in between, and the tap would not count any more.
   if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
     throw new DeniedError('Ohne deine Erlaubnis kann Mundwerk dir nichts schicken.');

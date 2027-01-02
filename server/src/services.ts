@@ -55,7 +55,8 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     isBusy: () => Boolean(drafts.next()) || tidyJobs.isBusy,
     ...(patience === undefined ? {} : { patience }),
   });
-  const push = new Push({ db, sender: new PushSender({ db, ...pushOptions }), now });
+  const shopping = new ShoppingLists(db, recipes, createShop(readIngredients()), now, { onInvite: (invite) => push.addInvite(invite), onNews: () => push.wake() });
+  const push = new Push({ db, sender: new PushSender({ db, ...pushOptions }), shopping, now });
   return {
     settings,
     usage,
@@ -66,7 +67,7 @@ export function createServices({ db, dataDir, now = Date.now, transcribers, word
     tidyJobs,
     illustrations,
     push,
-    shopping: new ShoppingLists(db, recipes, createShop(readIngredients()), now),
+    shopping,
     transcribers,
     wordList,
     start() {

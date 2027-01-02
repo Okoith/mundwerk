@@ -20,7 +20,7 @@ Stand 31.12.2026 gibt es keine offenen.
 
 Rechte prüft immer der Server. Das Ausblenden eines Knopfs ist kein Schutz.
 
-Persönlich pro Konto sind Einkaufsliste, Gemerktes und Entwürfe. Rezepte und
+Persönlich pro Konto sind Einkaufsliste (auf Wunsch geteilt), Gemerktes und Entwürfe. Rezepte und
 Kategorien gehören allen.
 
 ### Anmeldung
@@ -60,6 +60,8 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **shopping_recipes**: `list_id`, `recipe_id`, `portions`, `added_by`
 - **shopping_items**: `id` (kommt vom Handy), `list_id`, `text`, `added_by`, `created_at` (eigene Einträge)
 - **shopping_ticks**: `list_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit), `ticked_by`
+- **shopping_news**: `list_id`, `kind` (Eintrag oder Rezept), `entry_id`, `added_by`, `created_at` (Ergänzungen
+  geteilter Listen, bis sie gemeldet sind)
 - **shopping_changes**: `user_id`, `id`, `created_at` (schon angekommene Änderungen eines Handys, 60 Tage)
 - **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
   `attempts`, `requested_by` (wer „Neu malen" getippt hat, leer bei automatischen), `scene` (die
@@ -280,12 +282,15 @@ hat zwei. Wer nichts teilt, merkt davon nur den Knopf „Gemeinsam einkaufen" in
 - Die Einladung steht auf der Startseite und in der Einkaufsliste der eingeladenen Person, mit
   „Annehmen" und „Ablehnen". Vor dem Annehmen sieht sie nur, wer einlädt und wer schon dabei ist,
   nicht den Inhalt der Liste.
-- Ohne Zustimmung passiert nichts. Einladungen lassen sich zurückziehen und verfallen nach 14 Tagen.
+- Ohne Zustimmung passiert nichts. Alle auf der Liste sehen, wer eingeladen ist, und können die Einladung
+  zurückziehen. Sie verfällt nach 14 Tagen und wenn die Person, die eingeladen hat, selbst aufhört.
+- Tritt jemand mit eigenen offenen Einladungen einer Liste bei, gelten diese für die gemeinsame weiter.
 - Wer schon eine Liste teilt, muss dort erst aufhören. Die App sagt das beim Annehmen.
 
 **Zusammenlegen**
 - Beim Annehmen kommen beide Listen zusammen. Vorher steht da, dass alle alles sehen und ändern.
 - Steht ein Rezept auf beiden, gilt die höhere Portionszahl. Eigene Einträge bleiben alle, auch gleiche.
+  Nur ein Eintrag aus einer früheren gemeinsamen Zeit, den beide noch als Kopie haben, steht einmal da.
 - Häkchen bleiben, soweit die abgehakte Menge den gemeinsamen Bedarf deckt. Waren beide abgehakt,
   zählen die Mengen zusammen.
 - Passt es nicht in die Grenzen (50 Rezepte, 200 Einträge), wird nichts zusammengelegt und die App
@@ -297,7 +302,9 @@ hat zwei. Wer nichts teilt, merkt davon nur den Knopf „Gemeinsam einkaufen" in
 - Oben steht, mit wem man teilt. Bei Abgehaktem steht klein der Name, wenn es jemand anderes war.
 - Solange die Einkaufsliste sichtbar ist, holt die App alle 5 Sekunden den Stand, aber nur bei
   geteilten Listen. Hat sich nichts geändert, antwortet der Server ohne Inhalt. Die Seite springt
-  dabei nicht, und nichts verschiebt sich unter dem Finger.
+  dabei nicht, und nichts verschiebt sich unter dem Finger: Fremde Änderungen warten bis eine Sekunde nach
+  der letzten Berührung. Was oben im Bild steht, bleibt dort stehen. Ist eine Zeile gerade erst verrutscht,
+  zählt ein Tipp darauf 0,4 Sekunden lang nicht, er war für eine andere gemeint.
 - Ohne Netz gilt dasselbe wie bei zwei Geräten: je Zeile zählt die Änderung, die zuletzt ankommt.
 - Änderungen vom Handy gehen immer an die Liste, auf der das Konto beim Ankommen steht. So geht beim
   Beitreten oder Aufhören nichts verloren, was noch nicht abgeglichen war.
@@ -453,7 +460,9 @@ Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" drei Sch
   Ergänzung, spätestens zehn Minuten nach der ersten, zusammengefasst in einer Mitteilung, zum Beispiel
   „Anna hat ergänzt: 2 l Milch, Eier und Lasagne". Nie an die Person selbst und nicht an jemanden, der
   die Liste gerade offen hat. Was inzwischen gelöscht oder abgehakt ist, fehlt darin, bleibt nichts
-  übrig, kommt nichts. Häkchen, Portionen, Löschen und das Zusammenlegen werden nicht gemeldet.
+  übrig, kommt nichts. Ein Rezept gilt als abgehakt, wenn alle seine Zutaten es sind. Ab sieben
+  Ergänzungen einer Person stehen fünf da und die Zahl der weiteren, bei mehreren Personen ab vier zwei.
+  Häkchen, Portionen, Löschen und das Zusammenlegen werden nicht gemeldet.
   Nachts gilt dieselbe Ruhe wie bei neuen Rezepten, auch für Einladungen. Antippen öffnet die
   Einkaufsliste. Wer bisher schon Mitteilungen hat, bekommt diese erst nach dem Einschalten.
 - Nach einem Neustart gehen fällige Mitteilungen noch hinaus, Timer aber höchstens 10 Minuten
@@ -954,6 +963,7 @@ persönliche Notizen, Vorlesen im Kochmodus.
 - [x] Vorschläge und Korrektur der iPhone-Tastatur beim Feld „Gericht", 31.12.2026
 - [ ] Installieren nach der Anleitung auf iPhone, iPad und Android
 - [ ] Mitteilungen auf iPhone und Android: gesperrt, andere App offen, Antippen, stumm
+- [ ] Gemeinsam einkaufen mit zwei Handys: einladen, im Laden abhaken, ohne Netz, Mitteilungen (2.5.0)
 - [x] Rezept aus Foto auf dem iPhone mit zwei echten Rezepten, 31.12.2026
 - [ ] Rezept aus Foto mit Handschrift
 - [ ] Aufnahme auf mindestens einem Android-Handy testen, spätestens mit der fertigen

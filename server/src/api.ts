@@ -255,8 +255,12 @@ function createPushApi(push: Push, sessions: Sessions): Router {
 
 function createShoppingApi(shopping: ShoppingLists): Router {
   const router = Router();
-  router.get('/', (_req, res) => {
-    res.json(shopping.get(currentUser(res)));
+  /** Phones on a shared list ask every few seconds, so there is only an answer if something has changed. */
+  router.get('/', (req, res) => {
+    if (req.query.open === '1') shopping.see(currentUser(res));
+    const state = shopping.getIfChanged(req.query.version, currentUser(res));
+    if (state) res.json(state);
+    else res.status(204).end();
   });
   router.delete('/', (_req, res) => {
     shopping.clear(currentUser(res));
@@ -268,6 +272,29 @@ function createShoppingApi(shopping: ShoppingLists): Router {
   });
   router.delete('/recipes/:id', (req, res) => {
     shopping.removeRecipe(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.get('/people', (_req, res) => {
+    res.json(shopping.people(currentUser(res)));
+  });
+  router.post('/invites', (req, res) => {
+    shopping.invite((req.body as Record<string, unknown>).userId, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/invites/:id', (req, res) => {
+    shopping.withdraw(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/invites/:id/accept', (req, res) => {
+    shopping.accept(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/invites/:id/decline', (req, res) => {
+    shopping.decline(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/leave', (_req, res) => {
+    shopping.leave(currentUser(res));
     res.json(shopping.get(currentUser(res)));
   });
   /** What a phone did meanwhile, perhaps without a network. */

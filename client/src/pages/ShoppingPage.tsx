@@ -1,9 +1,11 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { formatAmounts } from '../../../shared/amounts.ts';
-import { SHOPPING_LIMITS, type ShoppingLine, type ShoppingRecipe } from '../../../shared/shopping.ts';
+import { SHOPPING_LIMITS, type ShoppingLine, type ShoppingRecipe, nameList } from '../../../shared/shopping.ts';
 import { Button, ButtonLink } from '../components/Button.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { CheckIcon, CrossIcon } from '../components/icons.tsx';
+import { CheckIcon, CrossIcon, PeopleIcon } from '../components/icons.tsx';
+import { Invitations } from '../components/Invitations.tsx';
 import { FormError } from '../components/fields.tsx';
 import { LoadState } from '../components/LoadState.tsx';
 import { Page } from '../components/Page.tsx';
@@ -11,15 +13,29 @@ import { Cover } from '../components/Photo.tsx';
 import { portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { IngredientName } from '../editor/IngredientName.tsx';
-import { addItem, clearList, onDropped, removeItem, removeRecipe, synchronise, toggle, useShopping } from '../shopping/list.ts';
+import { addItem, clearList, lookAgain, onDropped, removeItem, removeRecipe, setOnScreen, synchronise, toggle, useShopping } from '../shopping/list.ts';
+import { StillList } from '../shopping/StillList.tsx';
 import { useAction } from '../useAction.ts';
+
+/** So that two people in the shop see what the other one has. */
+const LOOK_EVERY = 5000;
 
 export function ShoppingPage() {
   const { state, lines, open, pending, error } = useShopping();
   const toast = useToast();
   // The other phone may have been busy meanwhile.
-  useEffect(() => void synchronise(), []);
+  useEffect(() => {
+    setOnScreen(true);
+    void synchronise();
+    return () => setOnScreen(false);
+  }, []);
   useEffect(() => onDropped((count) => toast(`${count === 1 ? 'Ein Eintrag passte' : `${count} Einträge passten`} nicht mehr auf die Liste.`)), [toast]);
+  const isShared = (state?.sharing?.members.length ?? 0) > 0;
+  useEffect(() => {
+    if (!isShared) return;
+    const timer = setInterval(() => !document.hidden && void lookAgain(), LOOK_EVERY);
+    return () => clearInterval(timer);
+  }, [isShared]);
 
   if (!state || !lines) {
     return (
@@ -31,34 +47,45 @@ export function ShoppingPage() {
   const isEmpty = lines.length === 0 && state.recipes.length === 0;
   const todo = lines.filter(({ isDone }) => !isDone);
   const done = lines.filter(({ isDone }) => isDone);
+  const others = state.sharing?.members ?? [];
   const what = state.items.length > 0 ? 'Einträgen' : 'Zutaten';
   return (
     <Page title="Einkaufsliste">
-      <p role="status" className="-mt-3 mb-4 text-braun-leise">
-        {lines.length > 0 && (open > 0 ? `Noch ${open} von ${lines.length} ${what} offen` : 'Alles erledigt')}
-        {pending > 0 && error && <span className="block">Gerade ohne Netz. Deine Änderungen sind auf diesem Handy gespeichert.</span>}
-      </p>
-      <AddItem />
-      {isEmpty ? (
-        <EmptyState title="Noch steht nichts drauf" action={<ButtonLink to="/">Rezepte ansehen</ButtonLink>}>
-          Tippe in einem Rezept auf „Auf die Einkaufsliste“ oder schreib oben etwas auf.
-        </EmptyState>
-      ) : (
-        <>
-          {state.recipes.length > 0 && (
-            <ul aria-label="Rezepte auf der Liste" className="mb-5 flex flex-col gap-2.5">
-              {state.recipes.map((recipe) => (
-                <RecipeRow key={recipe.id} recipe={recipe} />
-              ))}
-            </ul>
-          )}
-          {departmentsOf(todo).map(([department, entries]) => (
-            <Lines key={department} title={department} lines={entries} />
-          ))}
-          {done.length > 0 && <Lines title="Erledigt" lines={done} />}
-          <ClearList />
-        </>
-      )}
+      <StillList>
+        <Link
+          to="/einkauf/gemeinsam"
+          className="-mt-3 mb-1 inline-flex min-h-11 items-center gap-2 font-bold text-oliv"
+        >
+          <PeopleIcon size={22} />
+          <span className="min-w-0 wrap-anywhere underline underline-offset-3">{others.length > 0 ? `Gemeinsam mit ${nameList(others)}` : 'Gemeinsam einkaufen'}</span>
+        </Link>
+        <p role="status" className="mb-4 text-braun-leise">
+          {lines.length > 0 && (open > 0 ? `Noch ${open} von ${lines.length} ${what} offen` : 'Alles erledigt')}
+          {pending > 0 && error && <span className="block">Gerade ohne Netz. Deine Änderungen sind auf diesem Handy gespeichert.</span>}
+        </p>
+        <Invitations />
+        <AddItem />
+        {isEmpty ? (
+          <EmptyState title="Noch steht nichts drauf" action={<ButtonLink to="/">Rezepte ansehen</ButtonLink>}>
+            Tippe in einem Rezept auf „Auf die Einkaufsliste“ oder schreib oben etwas auf.
+          </EmptyState>
+        ) : (
+          <>
+            {state.recipes.length > 0 && (
+              <ul aria-label="Rezepte auf der Liste" className="mb-5 flex flex-col gap-2.5">
+                {state.recipes.map((recipe) => (
+                  <RecipeRow key={recipe.id} recipe={recipe} />
+                ))}
+              </ul>
+            )}
+            {departmentsOf(todo).map(([department, entries]) => (
+              <Lines key={department} title={department} lines={entries} />
+            ))}
+            {done.length > 0 && <Lines title="Erledigt" lines={done} />}
+            <ClearList others={others} />
+          </>
+        )}
+      </StillList>
     </Page>
   );
 }
@@ -159,7 +186,10 @@ function Lines({ title, lines }: { title: string; lines: ShoppingLine[] }) {
               >
                 {line.isDone && <CheckIcon size={20} />}
               </span>
-              <span className={`min-w-0 flex-1 wrap-anywhere hyphens-auto ${line.isDone ? 'text-braun-leise line-through' : ''}`}>{line.name}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere hyphens-auto">
+                <span className={line.isDone ? 'text-braun-leise line-through' : ''}>{line.name}</span>
+                {line.doneBy && <span className="block text-[13px] leading-snug text-braun-leise">{line.doneBy}</span>}
+              </span>
               {line.amounts && (
                 <b className={`max-w-1/2 flex-none text-right font-extrabold wrap-anywhere ${line.isDone ? 'text-braun-leise line-through' : ''}`}>
                   {formatAmounts(line.amounts)}
@@ -183,7 +213,7 @@ function Lines({ title, lines }: { title: string; lines: ShoppingLine[] }) {
   );
 }
 
-function ClearList() {
+function ClearList({ others }: { others: string[] }) {
   const [isAsking, setAsking] = useState(false);
   const { busy, error, run } = useAction();
   const toast = useToast();
@@ -191,7 +221,14 @@ function ClearList() {
     return (
       <button
         type="button"
-        onClick={() => setAsking(true)}
+        disabled={busy}
+        // Somebody may have joined since, and then it is their list too.
+        onClick={() => 
+          void run(async () => {
+            await synchronise();
+            setAsking(true);
+          })
+        }
         className="mx-auto mt-6 flex min-h-11 cursor-pointer items-center px-4 font-bold text-braun-leise underline underline-offset-3"
       >
         Liste leeren
@@ -200,7 +237,7 @@ function ClearList() {
   }
   return (
     <div role="alertdialog" aria-label="Rückfrage" className="mt-6 rounded-karte bg-kuerbis-hell p-4 text-espresso">
-      <p className="mb-3 font-extrabold">Alles von der Liste nehmen? Rezepte, eigene Einträge und Häkchen sind dann weg.</p>
+      <p className="mb-3 font-extrabold">Alles von der Liste nehmen? Rezepte, eigene Einträge und Häkchen sind dann weg{others.length > 0 ? `, auch für ${nameList(others)}` : ''}.</p>
       <div className="flex flex-col gap-2.5">
         <Button look="secondary" autoFocus onClick={() => setAsking(false)}>
           Liste behalten

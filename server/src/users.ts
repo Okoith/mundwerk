@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { textKey } from '../../shared/recipe.ts';
 import { HttpError } from './errors.ts';
 import { SearchIndex } from './search.ts';
+import { lockOut, startList } from './shopping-members.ts';
 
 export interface User {
   id: string;
@@ -61,12 +62,16 @@ export class Users {
   create(name: string, startPasswordHash: string, isAdmin: boolean): User {
     this.requireFreeName(name);
     const id = randomUUID();
-    this.#db
-      .prepare(
-        `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
-         VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
-      )
-      .run(id, name, textKey(name), startPasswordHash, isAdmin ? 1 : 0, new Date().toISOString());
+    const time = new Date().toISOString();
+    this.#db.transaction(() => {
+      this.#db
+        .prepare(
+          `INSERT INTO users (id, name, name_key, password_hash, is_admin, must_change_password, active, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, 1, ?)`,
+        )
+        .run(id, name, textKey(name), startPasswordHash, isAdmin ? 1 : 0, time);
+      startList(this.#db, id, time);
+    })();
     return this.byId(id)!;
   }
 
@@ -82,11 +87,13 @@ export class Users {
     this.#db.prepare('UPDATE users SET is_admin = ? WHERE id = ?').run(isAdmin ? 1 : 0, id);
   }
 
-  /** Locking ends all sessions at once. */
+  /** Locking ends all sessions at once, and the shopping list is no longer shared. */
   setActive(id: string, active: boolean): void {
     this.#db.transaction(() => {
       this.#db.prepare('UPDATE users SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
-      if (!active) this.#endSessions(id);
+      if (active) return;
+      this.#endSessions(id);
+      lockOut(this.#db, id, new Date().toISOString());
     })();
   }
 
