@@ -257,7 +257,8 @@ function createShoppingApi(shopping: ShoppingLists): Router {
   const router = Router();
   /** Phones on a shared list ask every few seconds, so there is only an answer if something has changed. */
   router.get('/', (req, res) => {
-    const state = shopping.getNews(req.query.version, currentUser(res));
+    if (req.query.open === '1') shopping.see(currentUser(res));
+    const state = shopping.getIfChanged(req.query.version, currentUser(res));
     if (state) res.json(state);
     else res.status(204).end();
   });

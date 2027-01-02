@@ -107,7 +107,7 @@ test('a database from 2.1.1 keeps every recipe, draft, recording and cost', (t) 
   before.close();
 
   const { db, applied } = open(t, data, config.migrationsDir);
-  assert.deepEqual(applied, ['013-recipe-photos.sql', '014-push.sql', '015-shared-shopping.sql']);
+  assert.deepEqual(applied, ['013-recipe-photos.sql', '014-push.sql', '015-shared-shopping.sql', '016-shopping-news.sql']);
   assert.deepEqual(readAll(db), everything);
   assert.deepEqual(
     db.prepare('SELECT * FROM drafts ORDER BY id').all(),

@@ -37,6 +37,7 @@ async function preparePhone(context: BrowserContext, { permission = 'granted' as
 
 const timers = (page: Page) => page.getByRole('checkbox', { name: /^Timer abgelaufen/ });
 const recipes = (page: Page) => page.getByRole('checkbox', { name: /^Neues Rezept in der Familie/ });
+const shopping = (page: Page) => page.getByRole('checkbox', { name: /^Gemeinsame Einkaufsliste/ });
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
 
 async function addRecipe(page: Page, text = 'Die Nudeln 1 Minute kochen.') {
@@ -58,13 +59,14 @@ const hide = (page: Page, isHidden: boolean) =>
     document.dispatchEvent(new Event('visibilitychange'));
   }, isHidden);
 
-test('two switches that are off at first, and a trial', async ({ page, context }) => {
+test('three switches that are off at first, and a trial', async ({ page, context }) => {
   const received = await preparePhone(context);
   await becomeNewPerson(page);
   await page.goto('/konto');
   await page.getByRole('link', { name: /^Mitteilungen/ }).click();
   await expect(timers(page)).not.toBeChecked();
   await expect(recipes(page)).not.toBeChecked();
+  await expect(shopping(page)).not.toBeChecked();
   await expect(button(page, 'Probe schicken')).toBeHidden();
   // Nobody was asked before the first tap.
   expect(await page.evaluate(() => localStorage.getItem('test-asked'))).toBeNull();
@@ -76,8 +78,15 @@ test('two switches that are off at first, and a trial', async ({ page, context }
   await expectUsable(page);
   expect((await received()).map(({ title }) => title)).toEqual(['Mundwerk']);
 
+  await shopping(page).click();
+  await expect(shopping(page)).toBeChecked();
+  await expect(recipes(page)).not.toBeChecked();
+  await shopping(page).click();
+  await expect(shopping(page)).not.toBeChecked();
+
   await page.reload();
   await expect(timers(page)).toBeChecked();
+  await expect(shopping(page)).not.toBeChecked();
   await timers(page).click();
   await expect(button(page, 'Probe schicken')).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('test-subscribed'))).toBeNull();

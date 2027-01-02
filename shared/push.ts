@@ -11,6 +11,7 @@ export interface PushMessage {
 export interface PushWishes {
   timers: boolean;
   recipes: boolean;
+  shopping: boolean;
 }
 
 export interface PushState {

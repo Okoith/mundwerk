@@ -146,6 +146,12 @@ export function synchronise(): Promise<void> {
   });
 }
 
+let isOnScreen = false;
+/** Whoever is looking at the list gets no notification about it. */
+export function setOnScreen(is: boolean): void {
+  isOnScreen = is;
+}
+
 let isLooking = false;
 /** For shared lists, every few seconds. In a slow network the next look waits for the last one. */
 export async function lookAgain(): Promise<void> {
@@ -159,8 +165,8 @@ async function exchange(own: string): Promise<void> {
   do {
     const sent = changes.slice(0, SHOPPING_LIMITS.changes);
     if (sent.length === 0) {
-      const version = latest?.version;
-      const state = await request<ShoppingState | undefined>('GET', `/shopping${version ? `?version=${version}` : ''}`);
+      const known = new URLSearchParams({ ...(latest?.version ? { version: latest.version } : {}), ...(isOnScreen && !document.hidden ? { open: '1' } : {}) });
+      const state = await request<ShoppingState | undefined>('GET', `/shopping?${known}`);
       if (state) await accept(own, state);
       // Only to take an old error away. Everything else is as it was.
       else if (own === userId && view.error) show('');

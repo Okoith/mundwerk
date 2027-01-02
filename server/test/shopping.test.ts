@@ -158,6 +158,10 @@ test('a database from 2.4.0 keeps every list, and what its phones have not sent 
   tick.run(ben, 'eigen:same-id-1', '{}');
   tick.run(ben, 'zutat:mehl', '{"g":500}');
   before.prepare('INSERT INTO shopping_changes (user_id, id, created_at) VALUES (?, ?, ?)').run(ada, 'sent-before', time);
+  // A phone with both switches on, and a message that is waiting for the morning.
+  before.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run('s', ada, '2099-01-01T00:00:00.000Z', time);
+  before.prepare("INSERT INTO push_devices (id, session_hash, user_id, endpoint, p256dh, auth, wants_timers, wants_recipes, created_at) VALUES ('d', 's', ?, 'e', 'p', 'a', 1, 1, ?)").run(ada, time);
+  before.prepare("INSERT INTO push_outbox (id, device_id, kind, message, due_at, expires_at, attempts) VALUES (7, 'd', 'recipes', '{}', 1, 2, 3)").run();
   before.close();
 
   const { db, applied } = openDatabase(dataDir, config.migrationsDir);
@@ -168,6 +172,9 @@ test('a database from 2.4.0 keeps every list, and what its phones have not sent 
   assert.deepEqual(rows('shopping_items', 'id, text', 'shopping_items.rowid'), notes);
   assert.deepEqual(rows('shopping_recipes', 'recipe_id, portions', 'user_id, created_at'), [[ada, cake, 4], [ada, soup, 6], [ben, soup, 2]]);
   assert.deepEqual(rows('shopping_ticks', 'item_key, amounts', 'user_id, item_key'), [[ada, 'eigen:zzzzzzzz', '{}'], [ben, 'eigen:same-id-1', '{}'], [ben, 'zutat:mehl', '{"g":500}']]);
+
+  assert.deepEqual(db.prepare('SELECT wants_timers, wants_recipes, wants_shopping FROM push_devices').raw().all(), [[1, 1, 0]]);
+  assert.deepEqual(db.prepare('SELECT id, device_id, kind, subject, message, due_at, expires_at, attempts FROM push_outbox').raw().all(), [[7, 'd', 'recipes', null, '{}', 1, 2, 3]]);
 
   // Ada's phone was off: it sends again what had arrived, and what never did.
   const { shopping } = testServices({ db, dataDir });

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { isUnit } from '../../shared/amounts.ts';
 import { LIMITS } from '../../shared/recipe.ts';
-import { type Bought, type Person, SHOPPING_LIMITS, type Shop, type ShoppingChange, type ShoppingItem, type ShoppingState, boughtOf, makeList, nameList } from '../../shared/shopping.ts';
+import { type Bought, type Person, SHOPPING_LIMITS, type Shop, type ShoppingChange, type ShoppingItem, type ShoppingRecipe, type ShoppingState, boughtOf, makeList, nameList } from '../../shared/shopping.ts';
 import { HttpError } from './errors.ts';
 import type { Recipes } from './recipes.ts';
 import { copyLines, leaveList, listOf, membersOf } from './shopping-members.ts';
@@ -12,12 +12,34 @@ const ID = /^[\w-]{8,64}$/;
 /** A phone that was off for longer sends its changes only once anyway. */
 const REMEMBERED = 60 * 24 * 60 * 60 * 1000;
 const INVITED = 14 * 24 * 60 * 60 * 1000;
+/** Nobody is told after every single line. */
+const NEWS_AFTER_LAST = 2 * 60 * 1000;
+const NEWS_AFTER_FIRST = 10 * 60 * 1000;
+/** A phone with the list on its screen asks every five seconds. One of them may get lost. */
+const ON_SCREEN = 12 * 1000;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
 const isKey = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= SHOPPING_LIMITS.key;
 const isBought = (value: unknown): value is Bought =>
   isObject(value) && Object.entries(value).every(([unit, amount]) => isUnit(unit) && typeof amount === 'number' && Number.isFinite(amount) && amount >= 0);
+
+/** For looking at a list without being anyone in particular. */
+const NOBODY = { id: '', name: '' } as User;
+
+/** What has to be told to one person. */
+export interface ListNews {
+  userId: string;
+  listId: string;
+  entries: { author: string; texts: string[] }[];
+}
+
+interface Listeners {
+  /** Within the same transaction, so that neither is there without the other. */
+  onInvite(invite: { id: string; toUserId: string; from: string }): void;
+  /** Afterwards: there is something to tell. */
+  onNews(): void;
+}
 
 const gone = () => new HttpError(404, 'Diese Einladung gilt nicht mehr. Frag nach einer neuen.');
 
@@ -50,16 +72,27 @@ export class ShoppingLists {
   readonly #recipes: Recipes;
   readonly #shop: Shop;
   readonly #now: () => number;
+  readonly #listeners: Listeners;
+  /** When a phone of somebody has looked at the list last. */
+  readonly #lastSeen = new Map<string, number>();
+  readonly #startedAt: number;
 
-  constructor(db: Database, recipes: Recipes, shop: Shop, now: () => number) {
+  constructor(db: Database, recipes: Recipes, shop: Shop, now: () => number, listeners: Listeners) {
     this.#db = db;
     this.#recipes = recipes;
     this.#shop = shop;
     this.#now = now;
+    this.#listeners = listeners;
+    this.#startedAt = now();
+  }
+
+  /** The list is on the screen of this person right now. */
+  see(user: User): void {
+    this.#lastSeen.set(user.id, this.#now());
   }
 
   /** Undefined if nothing is different from the version the phone has. */
-  getNews(version: unknown, user: User): ShoppingState | undefined {
+  getIfChanged(version: unknown, user: User): ShoppingState | undefined {
     const state = this.get(user);
     return state.version === version ? undefined : state;
   }
@@ -92,10 +125,13 @@ export class ShoppingLists {
       const listId = listOf(this.#db, user.id);
       const others = this.#db.prepare<[string, string], number>('SELECT count(*) FROM shopping_recipes WHERE list_id = ? AND recipe_id <> ?').pluck().get(listId, id)!;
       if (others >= SHOPPING_LIMITS.recipes) throw new HttpError(409, `Mehr als ${SHOPPING_LIMITS.recipes} Rezepte passen nicht auf die Liste. Nimm erst eins herunter.`);
+      const isNew = !this.#db.prepare('SELECT 1 FROM shopping_recipes WHERE list_id = ? AND recipe_id = ?').get(listId, id);
       this.#db
         .prepare('INSERT INTO shopping_recipes (list_id, recipe_id, portions, added_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET portions = excluded.portions')
         .run(listId, id, portions, user.id, this.#iso());
+      if (isNew) this.#remember(listId, 'recipe', id, user);
     })();
+    this.#listeners.onNews();
   }
 
   removeRecipe(id: string, user: User): void {
@@ -116,7 +152,7 @@ export class ShoppingLists {
    */
   apply(changes: unknown, user: User): number {
     if (!Array.isArray(changes) || changes.length > SHOPPING_LIMITS.changes) throw new HttpError(400, 'Diese Änderung geht so nicht.');
-    return this.#db.transaction(() => {
+    const count = this.#db.transaction(() => {
       // Wherever the person was when it happened: it goes to the list they are on now.
       const listId = listOf(this.#db, user.id);
       let dropped = 0;
@@ -131,6 +167,8 @@ export class ShoppingLists {
       }
       return dropped;
     })();
+    this.#listeners.onNews();
+    return count;
   }
 
   /** Everybody who can be asked. Whoever is there or has been asked already is not among them. */
@@ -155,11 +193,14 @@ export class ShoppingLists {
       if (members.some(({ id }) => id === person.id)) throw new HttpError(409, `${person.name} ist schon dabei.`);
       if (members.length >= SHOPPING_LIMITS.members) throw new HttpError(409, `Ihr seid schon zu ${members.length}. Mehr Personen passen nicht auf eine Liste.`);
       this.#forgetOldInvites();
+      const id = randomUUID();
       const { changes } = this.#db
         .prepare('INSERT OR IGNORE INTO shopping_invites (id, list_id, from_user_id, to_user_id, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(randomUUID(), listId, user.id, person.id, this.#iso());
+        .run(id, listId, user.id, person.id, this.#iso());
       if (changes === 0) throw new HttpError(409, `${person.name} ist schon eingeladen.`);
+      this.#listeners.onInvite({ id, toUserId: person.id, from: user.name });
     })();
+    this.#listeners.onNews();
   }
 
   /** Everyone on the list may do that. */
@@ -231,12 +272,81 @@ export class ShoppingLists {
     }
   }
 
+  /** When something has to be told next, or null. */
+  newsDueAt(): number | null {
+    const due = this.#db
+      .prepare<[number, number], number | null>('SELECT min(due_at) FROM (SELECT min(max(created_at) + ?, min(created_at) + ?) AS due_at FROM shopping_news GROUP BY list_id)')
+      .pluck()
+      .get(NEWS_AFTER_LAST, NEWS_AFTER_FIRST);
+    // After a restart nobody has looked yet, although the list may be on their screen.
+    return due == null ? null : Math.max(due, this.#startedAt + ON_SCREEN);
+  }
+
+  /** What is due, once. For everyone what the others have added and what is still to be bought. */
+  takeNews(): ListNews[] {
+    return this.#db.transaction(() => {
+      const now = this.#now();
+      const lists = this.#db
+        .prepare<[number, number, number], string>('SELECT list_id FROM shopping_news GROUP BY list_id HAVING min(max(created_at) + ?, min(created_at) + ?) <= ?')
+        .pluck()
+        .all(NEWS_AFTER_LAST, NEWS_AFTER_FIRST, now);
+      return lists.flatMap((listId) => {
+        const texts = this.#stillOpen(listId);
+        const news = this.#db
+          .prepare<[string], { kind: string; entry_id: string; added_by: string; name: string; created_at: number }>(
+            'SELECT kind, entry_id, added_by, name, shopping_news.created_at FROM shopping_news JOIN users ON id = added_by WHERE list_id = ? ORDER BY shopping_news.created_at, shopping_news.rowid',
+          )
+          .all(listId);
+        this.#db.prepare('DELETE FROM shopping_news WHERE list_id = ?').run(listId);
+        const members = this.#db.prepare<[string], { user_id: string; joined_at: string }>('SELECT user_id, joined_at FROM shopping_members WHERE list_id = ?').all(listId);
+        return members.flatMap(({ user_id: userId, joined_at: joinedAt }) => {
+          if (this.#isOnScreen(userId)) return [];
+          const entries = new Map<string, { author: string; texts: string[] }>();
+          for (const { kind, entry_id: id, added_by: by, name, created_at: time } of news) {
+            const text = texts.get(`${kind}:${id}`);
+            // What was there before this person came is nothing new to them.
+            if (text === undefined || by === userId || time < Date.parse(joinedAt)) continue;
+            entries.set(by, { author: name, texts: [...(entries.get(by)?.texts ?? []), text] });
+          }
+          return entries.size > 0 ? [{ userId, listId, entries: [...entries.values()] }] : [];
+        });
+      });
+    })();
+  }
+
+  /** Whether it still makes sense to tell this person right now. */
+  isCurrent(kind: 'invite' | 'shopping', subject: string, userId: string): boolean {
+    if (kind === 'shopping') return listOf(this.#db, userId) === subject && !this.#isOnScreen(userId);
+    return this.#db.prepare('SELECT 1 FROM shopping_invites WHERE id = ? AND to_user_id = ? AND created_at > ?').get(subject, userId, this.#oldestInvite()) !== undefined;
+  }
+
+  readonly #isOnScreen = (userId: string): boolean => this.#now() - (this.#lastSeen.get(userId) ?? -Infinity) < ON_SCREEN;
+
+  /** On a list of one person there is nobody to tell. */
+  #remember(listId: string, kind: 'item' | 'recipe', id: string, user: User): void {
+    if (membersOf(this.#db, listId).length < 2) return;
+    this.#db.prepare('INSERT OR IGNORE INTO shopping_news (list_id, kind, entry_id, added_by, created_at) VALUES (?, ?, ?, ?, ?)').run(listId, kind, id, user.id, this.#now());
+  }
+
+  /** How everything is called that is on the list and not done. A recipe is done when all of its lines are. */
+  #stillOpen(listId: string): Map<string, string> {
+    const state = this.#read(listId, NOBODY);
+    const lines = makeList(state, this.#shop);
+    const open = new Set(lines.flatMap(({ key, isDone }) => (isDone ? [] : [key])));
+    const isOpen = (recipe: ShoppingRecipe) => makeList({ recipes: [recipe], items: [], ticks: {} }, this.#shop).some(({ key }) => open.has(key));
+    return new Map([
+      ...lines.flatMap(({ itemId, name, isDone }) => (itemId && !isDone ? [[`item:${itemId}`, name] as const] : [])),
+      ...state.recipes.filter(isOpen).map(({ id, title }) => [`recipe:${id}`, title] as const),
+    ]);
+  }
+
   cleanUp(): void {
     this.#forgetOldInvites();
     this.#db.prepare('DELETE FROM shopping_changes WHERE created_at < ?').run(new Date(this.#now() - REMEMBERED).toISOString());
   }
 
-  #make(change: ShoppingChange, listId: string, { id: userId }: User): boolean {
+  #make(change: ShoppingChange, listId: string, user: User): boolean {
+    const { id: userId } = user;
     switch (change.type) {
       case 'tick':
         this.#db
@@ -252,7 +362,8 @@ export class ShoppingLists {
       case 'add': {
         const count = this.#db.prepare<[string], number>('SELECT count(*) FROM shopping_items WHERE list_id = ?').pluck().get(listId)!;
         if (count >= SHOPPING_LIMITS.items) return false;
-        this.#db.prepare('INSERT OR IGNORE INTO shopping_items (list_id, id, text, added_by, created_at) VALUES (?, ?, ?, ?, ?)').run(listId, change.item.id, change.item.text, userId, this.#iso());
+        const { changes: isNew } = this.#db.prepare('INSERT OR IGNORE INTO shopping_items (list_id, id, text, added_by, created_at) VALUES (?, ?, ?, ?, ?)').run(listId, change.item.id, change.item.text, userId, this.#iso());
+        if (isNew) this.#remember(listId, 'item', change.item.id, user);
         return true;
       }
     }

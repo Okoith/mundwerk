@@ -13,7 +13,7 @@ import { Cover } from '../components/Photo.tsx';
 import { portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { IngredientName } from '../editor/IngredientName.tsx';
-import { addItem, clearList, lookAgain, onDropped, removeItem, removeRecipe, synchronise, toggle, useShopping } from '../shopping/list.ts';
+import { addItem, clearList, lookAgain, onDropped, removeItem, removeRecipe, setOnScreen, synchronise, toggle, useShopping } from '../shopping/list.ts';
 import { StillList } from '../shopping/StillList.tsx';
 import { useAction } from '../useAction.ts';
 
@@ -24,7 +24,11 @@ export function ShoppingPage() {
   const { state, lines, open, pending, error } = useShopping();
   const toast = useToast();
   // The other phone may have been busy meanwhile.
-  useEffect(() => void synchronise(), []);
+  useEffect(() => {
+    setOnScreen(true);
+    void synchronise();
+    return () => setOnScreen(false);
+  }, []);
   useEffect(() => onDropped((count) => toast(`${count === 1 ? 'Ein Eintrag passte' : `${count} Einträge passten`} nicht mehr auf die Liste.`)), [toast]);
   const isShared = (state?.sharing?.members.length ?? 0) > 0;
   useEffect(() => {

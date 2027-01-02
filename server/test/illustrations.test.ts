@@ -9,7 +9,6 @@ import sharp from 'sharp';
 import type { AiUsage, PaintingState } from '../../shared/usage.ts';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
-import { Users } from '../src/users.ts';
 import { DAY, ORIGIN, type Phone, startApi, testServices } from './api-helpers.ts';
 import { type FakeAnswer, fakeClaude, heardRecipe } from './claude-helpers.ts';
 import { tempDir } from './helpers.ts';
@@ -385,7 +384,8 @@ test('a database from 1.7.0 keeps every recipe and every entry of the ledger', (
   const old = openDatabase(dataDir, oldMigrations);
   assert.equal(old.applied.at(-1)!.slice(0, 3), '010');
   const now = '2026-12-30T12:00:00.000Z';
-  const { id: author } = new Users(old.db).create('Topflappen', 'x', true);
+  const author = 'u1';
+  old.db.prepare("INSERT INTO users (id, name, name_key, password_hash, created_at) VALUES (?, 'Topflappen', 'topflappen', 'x', ?)").run(author, now);
   const insert = old.db.prepare('INSERT INTO recipes (id, title, description, minutes, base_portions, cover_image_id, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, 4, NULL, ?, ?, ?)');
   for (const [index, title] of ['Mondsuppe', 'Sternenbrei', 'Kometenkuchen'].entries()) insert.run(`r${index}`, title, `Text ${index}`, index || null, author, now, now);
   const ledger = old.db.prepare(
