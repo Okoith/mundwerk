@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router';
 import curry from '../assets/curry-teller.svg';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { Logo, SearchIcon } from '../components/icons.tsx';
+import { NewsDot } from '../components/NewsDot.tsx';
 import { OpenDrafts } from '../components/OpenDrafts.tsx';
 import { Invitations } from '../components/Invitations.tsx';
 import { InstallCard } from '../components/InstallCard.tsx';
@@ -12,12 +13,14 @@ import { RecipeList } from '../components/RecipeList.tsx';
 import type { RecipeSummary } from '../../../shared/recipe.ts';
 import { TagFilter, tagsOf, withTags } from '../components/TagFilter.tsx';
 import { listsPainting } from '../components/Photo.tsx';
+import { hasNews } from '../news.ts';
 import { useSession } from '../session.tsx';
 import { useLoad } from '../useLoad.ts';
 
 export function HomePage() {
-  const { name } = useSession();
+  const { id, name } = useSession();
   const { data: recipes, error, load } = useLoad<RecipeSummary[]>('/recipes', { isList: true, isChanging: listsPainting });
+  const isNew = hasNews(id);
   return (
     <>
       <title>Mundwerk</title>
@@ -35,10 +38,11 @@ export function HomePage() {
           </div>
           <Link
             to="/konto"
-            aria-label="Mein Konto"
+            aria-label={isNew ? 'Mein Konto, es gibt Neues' : 'Mein Konto'}
             className="absolute -top-1.5 right-[max(20px,env(safe-area-inset-right))] grid size-11 place-items-center rounded-full border-2 border-oliv bg-creme text-lg font-extrabold text-oliv"
           >
             {[...name][0]?.toUpperCase()}
+            {isNew && <NewsDot className="absolute -top-1 -right-1" />}
           </Link>
           <h1 className="mt-13.5 mb-5 max-w-52.5 text-[35px] leading-[1.08]">Was kochen wir heute?</h1>
           <Link

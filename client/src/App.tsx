@@ -17,6 +17,7 @@ import { HomePage } from './pages/HomePage.tsx';
 import { InstallPage } from './pages/InstallPage.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { NotificationsPage } from './pages/NotificationsPage.tsx';
+import { NewsPage } from './pages/NewsPage.tsx';
 import { NewUserPage } from './pages/NewUserPage.tsx';
 import { OfflinePage } from './pages/OfflinePage.tsx';
 import { PasswordPage } from './pages/PasswordPage.tsx';
@@ -34,6 +35,7 @@ import { UsagePage } from './pages/UsagePage.tsx';
 import { UserPage } from './pages/UserPage.tsx';
 import { UsersPage } from './pages/UsersPage.tsx';
 import { scrollToTop, usePageMemory } from './history.ts';
+import { openNews } from './news.ts';
 import { openPush } from './push/device.ts';
 import { useOpenedNotification } from './push/useOpenedNotification.ts';
 import { useSessionState } from './session.tsx';
@@ -72,6 +74,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
   // Before the first list is shown to another person.
   useState(forgetLists);
   useState(() => openCooking(userId));
+  useState(() => openNews(userId));
   useOpenedNotification();
   useEffect(() => {
     if (!isOffline) void openPush();
@@ -112,6 +115,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 <Route path="/konto" element={<AccountPage />} />
                 <Route path="/konto/passwort" element={<PasswordPage />} />
                 <Route path="/konto/installieren" element={<InstallPage />} />
+                <Route path="/konto/neu" element={<NewsPage />} />
                 <Route path="/konto/mitteilungen" element={<NotificationsPage />} />
                 <Route path="/konto/claude" element={<ClaudePage />} />
                 {/* Only tidies up the menu. The server checks the rights. */}

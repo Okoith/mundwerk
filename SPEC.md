@@ -401,7 +401,7 @@ Nur für Admins. Liste aller Kategorien mit Zahl der Rezepte.
 
 ### Mein Konto (nicht im Mockup)
 Erreichbar über einen runden Knopf mit dem Anfangsbuchstaben, oben rechts auf der
-Startseite. Für alle: eigenes Passwort ändern, „Mit Claude verbinden“ (Abschnitt 6), abmelden. Admins sehen hier zusätzlich
+Startseite. Für alle: eigenes Passwort ändern, „Mit Claude verbinden“ (Abschnitt 6), „Neu in Mundwerk“, abmelden. Admins sehen hier zusätzlich
 „Verwaltung".
 
 Ganz unten für alle:
@@ -502,6 +502,10 @@ Version und ein bis vier kurzen Punkten.
 - Gibt es etwas Neues, steht ein Punkt am Kontoknopf auf der Startseite und an „Neu in Mundwerk", bis
   man die Seite geöffnet hat. Das merkt sich jedes Gerät für sich, je Konto. Wer Mundwerk auf einem
   Gerät zum ersten Mal öffnet, sieht keinen Punkt. Kein Fenster, keine Mitteilung.
+- Vorleseprogramme lesen den Punkt mit: „Mein Konto, es gibt Neues" und „Neu in Mundwerk (noch nicht gelesen)".
+- Wer schon vor 2.5.1 auf dem Gerät angemeldet war, sieht den Punkt nach dem Update. Erkannt wird das an
+  dem Konto, das sich die App für die Einkaufsliste ohne Netz merkt. Wer beim Update abgemeldet ist, zählt als
+  neu. Darf der Browser nichts speichern, gibt es keinen Punkt.
 - Die Texte liegen fest in der App, in einer Datei, das Neueste zuerst. Sie gehen auch ohne Netz, sobald
   die App läuft. Ein Test prüft Reihenfolge, Länge und dass keine Version über der aus `package.json` liegt.
 

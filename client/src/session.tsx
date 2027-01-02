@@ -27,7 +27,8 @@ function remember(session: Session | null): void {
   }
 }
 
-function recall(): Session | null {
+/** Who was logged in last on this device. */
+export function recall(): Session | null {
   try {
     return JSON.parse(localStorage.getItem(REMEMBERED) ?? 'null') as Session | null;
   } catch {

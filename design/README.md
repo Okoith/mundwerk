@@ -30,7 +30,7 @@ nachbauen.
 | `braun-leise` | `#6B5B49` | Nebentext |
 | `linie` | `#E9DCC2` | Trennlinien |
 | `kante` | `#DCCBAA` | untere Kante der Karten |
-| `rot` | `#A03A12` | Fehler, Löschen |
+| `rot` | `#A03A12` | Fehler, Löschen, Punkt für Neues |
 
 Auf Kürbis steht immer dunkler Text, nie weißer. Weiß wäre schlecht lesbar.
 
