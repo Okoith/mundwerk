@@ -1,4 +1,5 @@
 import { nameList } from '../../../shared/shopping.ts';
+import { ApiError } from '../api.ts';
 import { acceptInvite, declineInvite, useShopping } from '../shopping/list.ts';
 import { useAction } from '../useAction.ts';
 import { Button } from './Button.tsx';
@@ -14,6 +15,17 @@ export function Invitations() {
 function Invitation({ id, from, members }: { id: string; from: string; members: string[] }) {
   const { busy, error, run } = useAction();
   const toast = useToast();
+  const answer = (send: (id: string) => Promise<void>, success: string) =>
+    run(async () => {
+      try {
+        await send(id);
+        toast(success);
+      } catch (reason) {
+        if (!(reason instanceof ApiError && reason.status === 404)) throw reason;
+        // Withdrawn meanwhile. This card is about to disappear, and its message with it.
+        toast(reason.message);
+      }
+    });
   return (
     <section aria-label={`Einladung von ${from}`} className="mb-6 rounded-karte bg-creme p-4.5 shadow-karte">
       <h2 className="mb-1.5 text-xl leading-tight wrap-anywhere">{from} möchte mit dir einkaufen</h2>
@@ -27,23 +39,13 @@ function Invitation({ id, from, members }: { id: string; from: string; members: 
         <Button
           look="secondary"
           disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await declineInvite(id);
-              toast('Die Einladung ist abgelehnt.');
-            })
-          }
+          onClick={() => void answer(declineInvite, 'Die Einladung ist abgelehnt.')}
         >
           Ablehnen
         </Button>
         <Button
           disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await acceptInvite(id);
-              toast(`Du kaufst jetzt gemeinsam mit ${nameList([from, ...members])} ein.`);
-            })
-          }
+          onClick={() => void answer(acceptInvite, `Du kaufst jetzt gemeinsam mit ${nameList([from, ...members])} ein.`)}
         >
           Annehmen
         </Button>

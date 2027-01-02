@@ -255,8 +255,11 @@ function createPushApi(push: Push, sessions: Sessions): Router {
 
 function createShoppingApi(shopping: ShoppingLists): Router {
   const router = Router();
-  router.get('/', (_req, res) => {
-    res.json(shopping.get(currentUser(res)));
+  /** Phones on a shared list ask every few seconds, so there is only an answer if something has changed. */
+  router.get('/', (req, res) => {
+    const state = shopping.getNews(req.query.version, currentUser(res));
+    if (state) res.json(state);
+    else res.status(204).end();
   });
   router.delete('/', (_req, res) => {
     shopping.clear(currentUser(res));

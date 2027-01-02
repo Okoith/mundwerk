@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { isUnit } from '../../shared/amounts.ts';
 import { LIMITS } from '../../shared/recipe.ts';
@@ -58,6 +58,12 @@ export class ShoppingLists {
     this.#now = now;
   }
 
+  /** Undefined if nothing is different from the version the phone has. */
+  getNews(version: unknown, user: User): ShoppingState | undefined {
+    const state = this.get(user);
+    return state.version === version ? undefined : state;
+  }
+
   get(user: User): ShoppingState {
     return this.#db.transaction(() => {
       const listId = listOf(this.#db, user.id);
@@ -69,8 +75,10 @@ export class ShoppingLists {
         if (keys.has(key)) continue;
         forget.run(listId, key);
         delete state.ticks[key];
+        delete state.tickedBy![key];
       }
-      return state;
+      // Of everything the phone shows: recipes, names and invitations change it as well.
+      return { ...state, version: createHash('sha256').update(JSON.stringify(state)).digest('base64url').slice(0, 22) };
     })();
   }
 

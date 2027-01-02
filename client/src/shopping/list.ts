@@ -35,11 +35,14 @@ const NOTHING: View = { state: undefined, lines: undefined, open: 0, pending: 0,
 let userId: string | undefined;
 let shop: Shop | undefined;
 /** What the server said last. */
+let latest: ShoppingState | undefined;
+/** The same, as far as it is on the screen already. See "holdStill". */
 let confirmed: ShoppingState | undefined;
 let changes: ShoppingChange[] = [];
 let view = NOTHING;
 const listeners = new Set<() => void>();
 const droppedListeners = new Set<(count: number) => void>();
+const arrivalListeners = new Set<() => void>();
 
 function show(error = view.error): void {
   const state = confirmed ?? (changes.length > 0 ? { recipes: [], items: [], ticks: {} } : undefined);
@@ -62,6 +65,38 @@ export function onDropped(listener: (count: number) => void) {
   return () => void droppedListeners.delete(listener);
 }
 
+/** Right before something from the server changes what is on the screen. */
+export function onArrival(listener: () => void) {
+  arrivalListeners.add(listener);
+  return () => void arrivalListeners.delete(listener);
+}
+
+/*
+ * While a finger is on the list, nothing that others do may move it. It waits, and what
+ * this person does still shows at once.
+ */
+let stillUntil = 0;
+let stillTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** From now on for so many milliseconds. Zero ends it. */
+export function holdStill(time: number): void {
+  clearTimeout(stillTimer);
+  stillUntil = Date.now() + time;
+  if (time > 0) stillTimer = setTimeout(() => holdStill(0), time);
+  else if (confirmed !== latest) showLatest('');
+}
+
+/** Scrolling goes on for a while after the finger has left. */
+export function holdStillAtLeast(time: number): void {
+  if (stillUntil - Date.now() < time) holdStill(time);
+}
+
+function showLatest(error: string): void {
+  for (const listener of arrivalListeners) listener();
+  confirmed = latest;
+  show(error);
+}
+
 /** One request after the other, so that no old answer comes after a new one. */
 let line: Promise<unknown> = Promise.resolve();
 function inLine<T>(action: () => Promise<T>): Promise<T> {
@@ -76,6 +111,7 @@ const quietly = (action: Promise<unknown>) => action.catch((error: unknown) => c
 export async function openList(id: string): Promise<void> {
   if (userId !== id) {
     userId = id;
+    latest = undefined;
     confirmed = undefined;
     changes = [];
     show('');
@@ -87,7 +123,8 @@ export async function openList(id: string): Promise<void> {
       ),
     ]);
     if (userId !== id) return;
-    confirmed ??= kept?.state;
+    latest ??= kept?.state;
+    confirmed ??= latest;
     changes = [...(kept?.changes ?? []), ...changes];
     show();
   }
@@ -109,24 +146,42 @@ export function synchronise(): Promise<void> {
   });
 }
 
+let isLooking = false;
+/** For shared lists, every few seconds. In a slow network the next look waits for the last one. */
+export async function lookAgain(): Promise<void> {
+  if (isLooking) return;
+  isLooking = true;
+  await synchronise();
+  isLooking = false;
+}
+
 async function exchange(own: string): Promise<void> {
   do {
     const sent = changes.slice(0, SHOPPING_LIMITS.changes);
-    if (sent.length === 0) await accept(own, await request<ShoppingState>('GET', '/shopping'));
-    else {
+    if (sent.length === 0) {
+      const version = latest?.version;
+      const state = await request<ShoppingState | undefined>('GET', `/shopping${version ? `?version=${version}` : ''}`);
+      if (state) await accept(own, state);
+      // Only to take an old error away. Everything else is as it was.
+      else if (own === userId && view.error) show('');
+    } else {
       const { state, dropped } = await request<{ state: ShoppingState; dropped: number }>('POST', '/shopping/changes', { changes: sent });
-      await accept(own, state, sent);
+      await accept(own, state, { sent });
       if (dropped > 0) for (const listener of droppedListeners) listener(dropped);
     }
   } while (own === userId && changes.length > 0);
 }
 
-async function accept(own: string, state: ShoppingState, sent: ShoppingChange[] = []): Promise<void> {
+/** `sent` has arrived with it. `isAwaited`: somebody has tapped on something and waits for exactly this. */
+async function accept(own: string, state: ShoppingState, { sent = [], isAwaited = false }: { sent?: ShoppingChange[]; isAwaited?: boolean } = {}): Promise<void> {
   if (own !== userId) return;
   const arrived = new Set(sent.map(({ id }) => id));
-  confirmed = state;
+  latest = state;
   changes = changes.filter(({ id }) => !arrived.has(id));
-  show('');
+  if (confirmed && !isAwaited && Date.now() < stillUntil) {
+    confirmed = applyChanges(confirmed, sent);
+    show('');
+  } else showLatest('');
   await quietly(keepState(own, state, arrived));
 }
 
@@ -161,7 +216,7 @@ function ask(method: string, path: string, body?: unknown): Promise<void> {
     if (!own) return;
     if (changes.length > 0) await exchange(own);
     try {
-      await accept(own, await request<ShoppingState>(method, `/shopping${path}`, body));
+      await accept(own, await request<ShoppingState>(method, `/shopping${path}`, body), { isAwaited: true });
     } catch (error) {
       // Somebody else was faster, and this phone does not know about it yet.
       if (error instanceof ApiError) void synchronise();
@@ -189,6 +244,7 @@ export async function countUnsent(): Promise<number> {
 export async function closeList(): Promise<void> {
   const own = userId;
   userId = undefined;
+  latest = undefined;
   confirmed = undefined;
   changes = [];
   show('');

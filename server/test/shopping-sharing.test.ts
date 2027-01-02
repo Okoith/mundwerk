@@ -377,3 +377,36 @@ test('a locked account leaves the list, and its invitations are over', async (t)
   await login(other.device, 'Nudelholz');
   assert.deepEqual([texts(await list(other.device)), (await state(other.device)).sharing.members], [['Milch'], []]);
 });
+
+test('without a change the answer is empty, and every change that can be seen ends that', async (t) => {
+  const shop = await market(t);
+  const { cook, other, member, users, save, put, send, add, share } = shop;
+  const guest = await member('Dora');
+  const soup = await save('Mondsuppe');
+  await share(cook, other);
+  const ask = (version: string) => cook.send('GET', `/shopping?version=${version}`);
+  let { version } = (await cook.send('GET', '/shopping')).body as { version: string };
+  const milk = add('Milch');
+  const changes: [string, () => unknown][] = [
+    ['a recipe', () => put(soup.id, 4, other)],
+    ['its portions', () => put(soup.id, 5, other)],
+    ['its ingredients', () => save('Mondsuppe', flour(900), cook, soup.id, soup.updatedAt)],
+    ['an entry', () => send([milk], other)],
+    ['a tick', () => send([{ id: randomUUID(), type: 'tick', key: `eigen:${milk.item.id}`, amounts: {} }], other)],
+    ['somebody asked', () => invite(other, guest)],
+    ['an invitation', () => invite(guest, cook)],
+    ['a name', () => users.rename(other.id, 'Teigrolle')],
+    ['somebody leaving', () => other.send('POST', '/shopping/leave')],
+  ];
+  for (const [what, change] of changes) {
+    const same = await ask(version);
+    assert.deepEqual([same.status, same.body], [204, undefined], what);
+    await change();
+    const { status, body } = await ask(version);
+    assert.equal(status, 200, what);
+    assert.notEqual(body.version, version, what);
+    ({ version } = body);
+  }
+  // Another person does not get anything out of knowing a version.
+  assert.equal((await guest.send('GET', `/shopping?version=${version}`)).body.items.length, 0);
+});

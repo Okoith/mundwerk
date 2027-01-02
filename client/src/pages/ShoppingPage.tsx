@@ -13,8 +13,12 @@ import { Cover } from '../components/Photo.tsx';
 import { portionsText } from '../components/PortionStepper.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { IngredientName } from '../editor/IngredientName.tsx';
-import { addItem, clearList, onDropped, removeItem, removeRecipe, synchronise, toggle, useShopping } from '../shopping/list.ts';
+import { addItem, clearList, lookAgain, onDropped, removeItem, removeRecipe, synchronise, toggle, useShopping } from '../shopping/list.ts';
+import { StillList } from '../shopping/StillList.tsx';
 import { useAction } from '../useAction.ts';
+
+/** So that two people in the shop see what the other one has. */
+const LOOK_EVERY = 5000;
 
 export function ShoppingPage() {
   const { state, lines, open, pending, error } = useShopping();
@@ -22,6 +26,12 @@ export function ShoppingPage() {
   // The other phone may have been busy meanwhile.
   useEffect(() => void synchronise(), []);
   useEffect(() => onDropped((count) => toast(`${count === 1 ? 'Ein Eintrag passte' : `${count} Einträge passten`} nicht mehr auf die Liste.`)), [toast]);
+  const isShared = (state?.sharing?.members.length ?? 0) > 0;
+  useEffect(() => {
+    if (!isShared) return;
+    const timer = setInterval(() => !document.hidden && void lookAgain(), LOOK_EVERY);
+    return () => clearInterval(timer);
+  }, [isShared]);
 
   if (!state || !lines) {
     return (
@@ -37,39 +47,41 @@ export function ShoppingPage() {
   const what = state.items.length > 0 ? 'Einträgen' : 'Zutaten';
   return (
     <Page title="Einkaufsliste">
-      <Link
-        to="/einkauf/gemeinsam"
-        className="-mt-3 mb-1 inline-flex min-h-11 items-center gap-2 font-bold text-oliv"
-      >
-        <PeopleIcon size={22} />
-        <span className="min-w-0 wrap-anywhere underline underline-offset-3">{others.length > 0 ? `Gemeinsam mit ${nameList(others)}` : 'Gemeinsam einkaufen'}</span>
-      </Link>
-      <p role="status" className="mb-4 text-braun-leise">
-        {lines.length > 0 && (open > 0 ? `Noch ${open} von ${lines.length} ${what} offen` : 'Alles erledigt')}
-        {pending > 0 && error && <span className="block">Gerade ohne Netz. Deine Änderungen sind auf diesem Handy gespeichert.</span>}
-      </p>
-      <Invitations />
-      <AddItem />
-      {isEmpty ? (
-        <EmptyState title="Noch steht nichts drauf" action={<ButtonLink to="/">Rezepte ansehen</ButtonLink>}>
-          Tippe in einem Rezept auf „Auf die Einkaufsliste“ oder schreib oben etwas auf.
-        </EmptyState>
-      ) : (
-        <>
-          {state.recipes.length > 0 && (
-            <ul aria-label="Rezepte auf der Liste" className="mb-5 flex flex-col gap-2.5">
-              {state.recipes.map((recipe) => (
-                <RecipeRow key={recipe.id} recipe={recipe} />
-              ))}
-            </ul>
-          )}
-          {departmentsOf(todo).map(([department, entries]) => (
-            <Lines key={department} title={department} lines={entries} />
-          ))}
-          {done.length > 0 && <Lines title="Erledigt" lines={done} />}
-          <ClearList others={others} />
-        </>
-      )}
+      <StillList>
+        <Link
+          to="/einkauf/gemeinsam"
+          className="-mt-3 mb-1 inline-flex min-h-11 items-center gap-2 font-bold text-oliv"
+        >
+          <PeopleIcon size={22} />
+          <span className="min-w-0 wrap-anywhere underline underline-offset-3">{others.length > 0 ? `Gemeinsam mit ${nameList(others)}` : 'Gemeinsam einkaufen'}</span>
+        </Link>
+        <p role="status" className="mb-4 text-braun-leise">
+          {lines.length > 0 && (open > 0 ? `Noch ${open} von ${lines.length} ${what} offen` : 'Alles erledigt')}
+          {pending > 0 && error && <span className="block">Gerade ohne Netz. Deine Änderungen sind auf diesem Handy gespeichert.</span>}
+        </p>
+        <Invitations />
+        <AddItem />
+        {isEmpty ? (
+          <EmptyState title="Noch steht nichts drauf" action={<ButtonLink to="/">Rezepte ansehen</ButtonLink>}>
+            Tippe in einem Rezept auf „Auf die Einkaufsliste“ oder schreib oben etwas auf.
+          </EmptyState>
+        ) : (
+          <>
+            {state.recipes.length > 0 && (
+              <ul aria-label="Rezepte auf der Liste" className="mb-5 flex flex-col gap-2.5">
+                {state.recipes.map((recipe) => (
+                  <RecipeRow key={recipe.id} recipe={recipe} />
+                ))}
+              </ul>
+            )}
+            {departmentsOf(todo).map(([department, entries]) => (
+              <Lines key={department} title={department} lines={entries} />
+            ))}
+            {done.length > 0 && <Lines title="Erledigt" lines={done} />}
+            <ClearList others={others} />
+          </>
+        )}
+      </StillList>
     </Page>
   );
 }

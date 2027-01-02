@@ -45,6 +45,8 @@ export interface ShoppingState {
   /** Who it was, if it was somebody else. A phone may still hold a state from before there was sharing. */
   tickedBy?: Record<string, string>;
   sharing?: Sharing;
+  /** Says whether anything is different from last time. */
+  version?: string;
 }
 
 /** What also works without a network. The id lets the server recognise what it knows already. */
