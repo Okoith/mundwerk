@@ -36,6 +36,15 @@ export const SearchIcon = lineIcon(
   </>,
 );
 
+export const PeopleIcon = lineIcon(
+  25,
+  2.2,
+  <>
+    <circle cx="9" cy="8.500" r="3.500" />
+    <path d="M2.500 20.500c0-4 2.700-6.500 6.500-6.500s6.500 2.500 6.500 6.500M16 5.300a3.500 3.500 0 0 1 0 6.400M18 14.500c2.700.700 4.500 2.900 4.500 6" />
+  </>,
+);
+
 export const BasketIcon = lineIcon(25, 2.2, <path d="M3.5 10h18l-2 11h-14l-2-11ZM8 10l3-6M17 10l-3-6" />);
 
 export const HeartIcon = lineIcon(

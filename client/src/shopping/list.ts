@@ -10,7 +10,7 @@ import {
   createShop,
   makeList,
 } from '../../../shared/shopping.ts';
-import { request } from '../api.ts';
+import { ApiError, request } from '../api.ts';
 import { loadIngredientList } from '../ingredientList.ts';
 import { forgetList, keepChange, keepState, readList } from './storage.ts';
 
@@ -160,13 +160,25 @@ function ask(method: string, path: string, body?: unknown): Promise<void> {
   return inLine(async () => {
     if (!own) return;
     if (changes.length > 0) await exchange(own);
-    await accept(own, await request<ShoppingState>(method, `/shopping${path}`, body));
+    try {
+      await accept(own, await request<ShoppingState>(method, `/shopping${path}`, body));
+    } catch (error) {
+      // Somebody else was faster, and this phone does not know about it yet.
+      if (error instanceof ApiError) void synchronise();
+      throw error;
+    }
   });
 }
 
 export const putRecipe = (id: string, portions: number) => ask('PUT', `/recipes/${id}`, { portions });
 export const removeRecipe = (id: string) => ask('DELETE', `/recipes/${id}`);
 export const clearList = () => ask('DELETE', '');
+
+export const invite = (userId: string) => ask('POST', '/invites', { userId });
+export const withdrawInvite = (id: string) => ask('DELETE', `/invites/${id}`);
+export const acceptInvite = (id: string) => ask('POST', `/invites/${id}/accept`);
+export const declineInvite = (id: string) => ask('POST', `/invites/${id}/decline`);
+export const stopSharing = () => ask('POST', '/leave');
 
 /** For logging out. Tries once more to send everything and says how much is left. */
 export async function countUnsent(): Promise<number> {

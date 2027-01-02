@@ -270,6 +270,29 @@ function createShoppingApi(shopping: ShoppingLists): Router {
     shopping.removeRecipe(req.params.id, currentUser(res));
     res.json(shopping.get(currentUser(res)));
   });
+  router.get('/people', (_req, res) => {
+    res.json(shopping.people(currentUser(res)));
+  });
+  router.post('/invites', (req, res) => {
+    shopping.invite((req.body as Record<string, unknown>).userId, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.delete('/invites/:id', (req, res) => {
+    shopping.withdraw(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/invites/:id/accept', (req, res) => {
+    shopping.accept(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/invites/:id/decline', (req, res) => {
+    shopping.decline(req.params.id, currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
+  router.post('/leave', (_req, res) => {
+    shopping.leave(currentUser(res));
+    res.json(shopping.get(currentUser(res)));
+  });
   /** What a phone did meanwhile, perhaps without a network. */
   router.post('/changes', (req, res) => {
     const dropped = shopping.apply((req.body as Record<string, unknown>).changes, currentUser(res));

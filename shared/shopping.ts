@@ -5,7 +5,7 @@ import type { KnownIngredient } from './ingredient-list.ts';
 import { type Ingredient, type RecipeSummary, textKey } from './recipe.ts';
 import { type Vocabulary, createVocabulary, recognise } from './step-details.ts';
 
-export const SHOPPING_LIMITS = { itemLength: 80, items: 200, recipes: 50, changes: 100, key: 260 };
+export const SHOPPING_LIMITS = { itemLength: 80, items: 200, recipes: 50, changes: 100, key: 260, members: 5 };
 
 export type ShoppingRecipe = Pick<RecipeSummary, 'id' | 'title' | 'coverImageId' | 'illustrationId' | 'isPainting'> & {
   portions: number;
@@ -22,11 +22,29 @@ export interface ShoppingItem {
 /** What was bought of a line, in the stored form: one amount for each unit. */
 export type Bought = Partial<Record<Unit, number>>;
 
+/** Everyone else, by name. Nobody is told the ids of a list. */
+export interface Sharing {
+  members: string[];
+  /** Who has been asked to join and has not answered yet. */
+  invited: { id: string; name: string }[];
+  /** Asked by others. All that is said before joining is who is there already. */
+  invitations: { id: string; from: string; members: string[] }[];
+}
+
+/** Someone who can be asked to join. */
+export interface Person {
+  id: string;
+  name: string;
+}
+
 export interface ShoppingState {
   recipes: ShoppingRecipe[];
   /** In the order they were written down. */
   items: ShoppingItem[];
   ticks: Record<string, Bought>;
+  /** Who it was, if it was somebody else. A phone may still hold a state from before there was sharing. */
+  tickedBy?: Record<string, string>;
+  sharing?: Sharing;
 }
 
 /** What also works without a network. The id lets the server recognise what it knows already. */
@@ -45,6 +63,8 @@ export interface ShoppingLine {
   itemId?: string;
   department: string;
   isDone: boolean;
+  /** Only if it is done and was somebody else. */
+  doneBy?: string;
 }
 
 export const OTHER = 'Sonstiges';
@@ -96,10 +116,13 @@ export function createShop(list: KnownIngredient[]): Shop {
 export const leadingAmount = (text: string): string =>
   new RegExp(String.raw`^\s*\d[\d.,/⁄½¼¾\s-]*(?:(?:${[...UNITS, 'Prisen', 'Zehen', 'Scheiben', 'Dosen', 'Packungen', 'Pck', 'Pkg', 'St', 'Kiste', 'Kisten', 'Flasche', 'Flaschen', 'Becher', 'Glas', 'Gläser', 'x'].join('|')})\.?\s+)?|^\s*[½¼¾]\s*`, 'i').exec(text)?.[0] ?? '';
 
-const itemKey = (id: string) => `eigen:${id}`;
+export const itemKey = (id: string) => `eigen:${id}`;
+
+/** "Anna, Ben und Cleo". */
+export const nameList = (names: string[]): string => new Intl.ListFormat('de', { type: 'conjunction' }).format(names);
 
 /** All lines in the order of the shop, the ticked ones included. */
-export function makeList({ recipes, items, ticks }: ShoppingState, shop: Shop): ShoppingLine[] {
+export function makeList({ recipes, items, ticks, tickedBy = {} }: ShoppingState, shop: Shop): ShoppingLine[] {
   const lines = new Map<string, { names: string[]; entry: KnownIngredient | undefined; department: string; needs: Need[] }>();
   for (const { ingredients, portions, basePortions } of recipes) {
     for (const { name, ...entered } of ingredients) {
@@ -126,7 +149,11 @@ export function makeList({ recipes, items, ticks }: ShoppingState, shop: Shop): 
     all.push({ key, name: text, itemId: id, department, isDone: ticks[key] !== undefined });
   }
   const place = ({ department }: ShoppingLine) => DEPARTMENTS.indexOf(department);
-  return all.map((line) => (place(line) < 0 ? { ...line, department: OTHER } : line)).sort((a, b) => place(a) - place(b));
+  return all.map((line) => ({
+    ...line,
+    ...(place(line) < 0 ? { department: OTHER } : {}),
+    ...(line.isDone && Object.hasOwn(tickedBy, line.key) ? { doneBy: tickedBy[line.key]! } : {}),
+  })).sort((a, b) => place(a) - place(b));
 }
 
 /** What a tick keeps, so that the line opens again as soon as more is needed. */
@@ -138,8 +165,10 @@ const isEnough = (bought: Bought | undefined, needed: Amount[]): boolean =>
 /** The state as it will be once the server knows about the changes. */
 export function applyChanges(state: ShoppingState, changes: ShoppingChange[]): ShoppingState {
   let { items } = state;
-  const ticks = { ...state.ticks };
+  const [ticks, tickedBy] = [{ ...state.ticks }, { ...state.tickedBy }];
   for (const change of changes) {
+    // From now on it was this person, or nobody.
+    if (change.type === 'tick' || change.type === 'untick') delete tickedBy[change.key];
     if (change.type === 'tick') ticks[change.key] = change.amounts;
     else if (change.type === 'untick') delete ticks[change.key];
     else if (change.type === 'add') items = items.some(({ id }) => id === change.item.id) ? items : [...items, change.item];
@@ -148,5 +177,5 @@ export function applyChanges(state: ShoppingState, changes: ShoppingChange[]): S
       delete ticks[itemKey(change.itemId)];
     }
   }
-  return { ...state, items, ticks };
+  return { ...state, items, ticks, tickedBy };
 }

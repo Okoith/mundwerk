@@ -2,32 +2,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { ShoppingState } from '../../shared/shopping.ts';
+import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { openDatabase } from '../src/db.ts';
 import type { User } from '../src/users.ts';
-import { DAY, type Phone, startApi, testServices } from './api-helpers.ts';
+import { DAY, testServices } from './api-helpers.ts';
 import { tempDir } from './helpers.ts';
-
-const note = (title: string, ingredients: object[] = [{ amount: 500, unit: 'g', name: 'Mehl' }]) => ({ title, description: '', minutes: null, basePortions: 4, tags: [], coverImageId: null, ingredients, steps: [] });
-
-async function market(t: TestContext) {
-  const api = await startApi(t);
-  const [cook, other] = [await api.member('Topflappen'), await api.member('Nudelholz')];
-  async function save(title: string, ingredients?: object[], who: Phone = cook, id: string = randomUUID(), baseVersion: string | null = null) {
-    api.clock.time += 1000;
-    const { status, body } = await who.send('PUT', `/recipes/${id}`, { baseVersion, recipe: note(title, ingredients) });
-    assert.equal(status, 200, JSON.stringify(body));
-    return body as { id: string; updatedAt: string };
-  }
-  const put = (id: string, portions: unknown = 4, who: Phone = cook) => who.send('PUT', `/shopping/recipes/${id}`, { portions });
-  const list = async (who: Phone = cook): Promise<ShoppingState> => (await who.send('GET', '/shopping')).body;
-  const send = (changes: unknown, who: Phone = cook) => who.send('POST', '/shopping/changes', { changes });
-  const add = (text: string, itemId: string = randomUUID(), id: string = randomUUID()) => ({ id, type: 'add', item: { id: itemId, text } });
-  const tick = (key: string, amounts = {}, id: string = randomUUID()) => ({ id, type: 'tick', key, amounts });
-  return { ...api, cook, other, save, put, list, send, add, tick };
-}
+import { market } from './shopping-helpers.ts';
 
 test('a recipe is on the list once, with the portions chosen last and as it is now', async (t) => {
   const { save, put, list } = await market(t);

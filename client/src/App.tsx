@@ -27,6 +27,7 @@ import { RecordPage } from './pages/RecordPage.tsx';
 import { RecipePage } from './pages/RecipePage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { ShoppingPage } from './pages/ShoppingPage.tsx';
+import { SharingPage } from './pages/SharingPage.tsx';
 import { SpeechPage } from './pages/SpeechPage.tsx';
 import { TrashPage } from './pages/TrashPage.tsx';
 import { UsagePage } from './pages/UsagePage.tsx';
@@ -105,6 +106,7 @@ function Pages({ userId, isAdmin, isOffline = false }: { userId: string; isAdmin
                 <Route path="/" element={<HomePage />} />
                 <Route path="/suche" element={<SearchPage />} />
                 <Route path="/einkauf" element={<ShoppingPage />} />
+                <Route path="/einkauf/gemeinsam" element={<SharingPage />} />
                 <Route path="/gemerkt" element={<FavoritesPage />} />
                 <Route path="/rezepte/:id" element={<RecipePage />} />
                 <Route path="/konto" element={<AccountPage />} />

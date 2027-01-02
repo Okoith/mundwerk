@@ -166,7 +166,7 @@ test('a ticked line opens again when more is needed or a unit is added', () => {
 });
 
 test('changes that have not arrived yet show at once, only at their own line', () => {
-  const before = state([], { items: [{ id: 'eins', text: 'Eins' }], ticks: { 'zutat:mehl': {} } });
+  const before = state([], { items: [{ id: 'eins', text: 'Eins' }], ticks: { 'zutat:mehl': {} }, tickedBy: { 'zutat:mehl': 'Ada', 'eigen:eins': 'Ada' } });
   const after = applyChanges(before, [
     { id: '1', type: 'add', item: { id: 'zwei', text: 'Zwei' } },
     { id: '2', type: 'tick', key: 'eigen:zwei', amounts: {} },
@@ -174,7 +174,7 @@ test('changes that have not arrived yet show at once, only at their own line', (
     { id: '4', type: 'remove', itemId: 'eins' },
     { id: '5', type: 'add', item: { id: 'zwei', text: 'Zwei' } },
   ]);
-  assert.deepEqual(after, { recipes: [], items: [{ id: 'zwei', text: 'Zwei' }], ticks: { 'zutat:mehl': {}, 'eigen:zwei': {} } });
+  assert.deepEqual(after, { recipes: [], items: [{ id: 'zwei', text: 'Zwei' }], ticks: { 'zutat:mehl': {}, 'eigen:zwei': {} }, tickedBy: { 'zutat:mehl': 'Ada' } });
   assert.equal(before.items.length, 1);
 });
 

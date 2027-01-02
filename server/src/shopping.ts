@@ -1,21 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { isUnit } from '../../shared/amounts.ts';
 import { LIMITS } from '../../shared/recipe.ts';
-import { type Bought, SHOPPING_LIMITS, type Shop, type ShoppingChange, type ShoppingItem, type ShoppingState, makeList } from '../../shared/shopping.ts';
+import { type Bought, type Person, SHOPPING_LIMITS, type Shop, type ShoppingChange, type ShoppingItem, type ShoppingState, boughtOf, makeList, nameList } from '../../shared/shopping.ts';
 import { HttpError } from './errors.ts';
 import type { Recipes } from './recipes.ts';
-import { listOf } from './shopping-members.ts';
+import { copyLines, leaveList, listOf, membersOf } from './shopping-members.ts';
 import type { User } from './users.ts';
 
 const ID = /^[\w-]{8,64}$/;
 /** A phone that was off for longer sends its changes only once anyway. */
 const REMEMBERED = 60 * 24 * 60 * 60 * 1000;
+const INVITED = 14 * 24 * 60 * 60 * 1000;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
 const isKey = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= SHOPPING_LIMITS.key;
 const isBought = (value: unknown): value is Bought =>
   isObject(value) && Object.entries(value).every(([unit, amount]) => isUnit(unit) && typeof amount === 'number' && Number.isFinite(amount) && amount >= 0);
+
+const gone = () => new HttpError(404, 'Diese Einladung gilt nicht mehr. Frag nach einer neuen.');
+
+const merged = (a: Bought, b: Bought, join: (x: number, y: number) => number): Bought => {
+  const all: Bought = { ...a };
+  for (const unit of Object.keys(b) as (keyof Bought)[]) all[unit] = Number(join(all[unit] ?? 0, b[unit]!).toFixed(6));
+  return all;
+};
 
 /** Undefined if it makes no sense. */
 function readChange(value: unknown): ShoppingChange | undefined {
@@ -115,7 +125,106 @@ export class ShoppingLists {
     })();
   }
 
+  /** Everybody who can be asked. Whoever is there or has been asked already is not among them. */
+  people(user: User): Person[] {
+    const listId = listOf(this.#db, user.id);
+    const invited = new Set(this.#invited(listId).map(({ userId }) => userId));
+    const collator = new Intl.Collator('de');
+    return this.#db
+      .prepare<[string], Person>('SELECT id, name FROM users JOIN shopping_members ON user_id = id WHERE active = 1 AND list_id <> ?')
+      .all(listId)
+      .filter(({ id }) => !invited.has(id))
+      .sort((a, b) => collator.compare(a.name, b.name));
+  }
+
+  invite(toUserId: unknown, user: User): void {
+    this.#db.transaction(() => {
+      const listId = listOf(this.#db, user.id);
+      const person = isId(toUserId) ? this.#db.prepare<[string], { id: string; name: string }>('SELECT id, name FROM users WHERE id = ? AND active = 1').get(toUserId) : undefined;
+      if (!person) throw new HttpError(404, 'Dieses Konto gibt es nicht mehr. Wähl jemand anderen.');
+      if (person.id === user.id) throw new HttpError(400, 'Dich selbst kannst du nicht einladen.');
+      const members = membersOf(this.#db, listId);
+      if (members.some(({ id }) => id === person.id)) throw new HttpError(409, `${person.name} ist schon dabei.`);
+      if (members.length >= SHOPPING_LIMITS.members) throw new HttpError(409, `Ihr seid schon zu ${members.length}. Mehr Personen passen nicht auf eine Liste.`);
+      this.#forgetOldInvites();
+      const { changes } = this.#db
+        .prepare('INSERT OR IGNORE INTO shopping_invites (id, list_id, from_user_id, to_user_id, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(randomUUID(), listId, user.id, person.id, this.#iso());
+      if (changes === 0) throw new HttpError(409, `${person.name} ist schon eingeladen.`);
+    })();
+  }
+
+  /** Everyone on the list may do that. */
+  withdraw(inviteId: string, user: User): void {
+    const { changes } = this.#db.prepare('DELETE FROM shopping_invites WHERE id = ? AND list_id = ?').run(inviteId, listOf(this.#db, user.id));
+    if (changes === 0) throw new HttpError(404, 'Diese Einladung ist nicht mehr offen.');
+  }
+
+  decline(inviteId: string, user: User): void {
+    const { changes } = this.#db.prepare('DELETE FROM shopping_invites WHERE id = ? AND to_user_id = ?').run(inviteId, user.id);
+    if (changes === 0) throw gone();
+  }
+
+  /** Puts both lists together, or changes nothing at all. */
+  accept(inviteId: string, user: User): void {
+    this.#db.transaction(() => {
+      const target = this.#db
+        .prepare<[string, string, string], string>('SELECT list_id FROM shopping_invites WHERE id = ? AND to_user_id = ? AND created_at > ?')
+        .pluck()
+        .get(inviteId, user.id, this.#oldestInvite());
+      if (!target) throw gone();
+      const own = listOf(this.#db, user.id);
+      const others = membersOf(this.#db, own).filter(({ id }) => id !== user.id);
+      if (others.length > 0) {
+        throw new HttpError(409, `Du teilst schon eine Liste mit ${nameList(others.map(({ name }) => name))}. Tippe dort erst auf „Teilen beenden“, dann kannst du hier annehmen.`);
+      }
+      if (membersOf(this.#db, target).length >= SHOPPING_LIMITS.members) throw new HttpError(409, `Auf dieser Liste sind schon ${SHOPPING_LIMITS.members} Personen. Mehr passen nicht.`);
+      this.#merge(own, target, user);
+      this.#db.prepare('UPDATE shopping_members SET list_id = ?, joined_at = ? WHERE user_id = ?').run(target, this.#iso(), user.id);
+      // Whoever was asked to join this person can still do so.
+      this.#db.prepare('UPDATE OR IGNORE shopping_invites SET list_id = ? WHERE list_id = ?').run(target, own);
+      this.#db.prepare('DELETE FROM shopping_invites WHERE list_id = ? AND to_user_id IN (SELECT user_id FROM shopping_members WHERE list_id = ?)').run(target, target);
+      this.#db.prepare('DELETE FROM shopping_lists WHERE id = ?').run(own);
+    })();
+  }
+
+  leave(user: User): void {
+    leaveList(this.#db, user.id, this.#iso());
+  }
+
+  #merge(from: string, to: string, user: User): void {
+    const states = [this.#read(to, user), this.#read(from, user)] as const;
+    const count = (ids: string[]) => new Set(ids).size;
+    const recipes = count(states.flatMap((state) => state.recipes.map(({ id }) => id)));
+    const items = count(states.flatMap((state) => state.items.map(({ id }) => id)));
+    const tooMany = [
+      ...(recipes > SHOPPING_LIMITS.recipes ? [`${recipes} Rezepte, höchstens ${SHOPPING_LIMITS.recipes} passen`] : []),
+      ...(items > SHOPPING_LIMITS.items ? [`${items} eigene Einträge, höchstens ${SHOPPING_LIMITS.items} passen`] : []),
+    ];
+    if (tooMany.length > 0) throw new HttpError(409, `Zusammen wären es ${tooMany.join(', und ')}. Nehmt erst etwas herunter. Es hat sich nichts geändert.`);
+
+    const done = states.map((state) => new Set(makeList(state, this.#shop).flatMap(({ key, isDone }) => (isDone ? [key] : []))));
+    copyLines(this.#db, from, to);
+    const needs = new Map(makeList(this.#read(to, user), this.#shop).map(({ key, amounts }) => [key, boughtOf(amounts)]));
+    const keep = this.#db.prepare('UPDATE shopping_ticks SET amounts = ? WHERE list_id = ? AND item_key = ?');
+    const [there, here] = states;
+    for (const [key, amounts] of Object.entries(here.ticks)) {
+      if (!Object.hasOwn(there.ticks, key)) continue;
+      if (done[0]!.has(key) && done[1]!.has(key)) {
+        // Both amounts were rounded on their own and can be a little less than the rounded sum.
+        // Whoever has bought both parts is not sent out for the rest.
+        const both = merged(there.ticks[key]!, amounts, (a, b) => a + b);
+        keep.run(JSON.stringify(merged(both, needs.get(key) ?? {}, Math.max)), to, key);
+      } else if (done[1]!.has(key)) {
+        // Theirs is from when they needed less, and open again.
+        this.#db.prepare('DELETE FROM shopping_ticks WHERE list_id = ? AND item_key = ?').run(to, key);
+        this.#db.prepare('INSERT INTO shopping_ticks (list_id, item_key, amounts, ticked_by) SELECT ?, item_key, amounts, ticked_by FROM shopping_ticks WHERE list_id = ? AND item_key = ?').run(to, from, key);
+      }
+    }
+  }
+
   cleanUp(): void {
+    this.#forgetOldInvites();
     this.#db.prepare('DELETE FROM shopping_changes WHERE created_at < ?').run(new Date(this.#now() - REMEMBERED).toISOString());
   }
 
@@ -153,9 +262,55 @@ export class ShoppingLists {
         return { id, title, coverImageId, illustrationId, isPainting, basePortions, ingredients, portions };
       });
     const items = this.#db.prepare<[string], ShoppingItem>('SELECT id, text FROM shopping_items WHERE list_id = ? ORDER BY rowid').all(listId);
-    const ticks = this.#db.prepare<[string], { item_key: string; amounts: string }>('SELECT item_key, amounts FROM shopping_ticks WHERE list_id = ?').all(listId);
-    return { recipes, items, ticks: Object.fromEntries(ticks.map(({ item_key: key, amounts }) => [key, JSON.parse(amounts) as Bought])) };
+    const ticks = this.#db
+      .prepare<[string], { item_key: string; amounts: string; ticked_by: string; name: string | null }>(
+        'SELECT item_key, amounts, ticked_by, name FROM shopping_ticks LEFT JOIN users ON id = ticked_by WHERE list_id = ?',
+      )
+      .all(listId);
+    const members = membersOf(this.#db, listId);
+    return {
+      recipes,
+      items,
+      ticks: Object.fromEntries(ticks.map(({ item_key: key, amounts }) => [key, JSON.parse(amounts) as Bought])),
+      tickedBy: Object.fromEntries(ticks.flatMap(({ item_key: key, ticked_by: by, name }) => (name && by !== user.id ? [[key, name]] : []))),
+      sharing: {
+        members: members.filter(({ id }) => id !== user.id).map(({ name }) => name),
+        invited: this.#invited(listId).map(({ id, name }) => ({ id, name })),
+        invitations: this.#invitations(user),
+      },
+    };
   }
+
+  #invited(listId: string): { id: string; userId: string; name: string }[] {
+    return this.#db
+      .prepare<[string, string], { id: string; userId: string; name: string }>(
+        `SELECT shopping_invites.id, users.id AS userId, name FROM shopping_invites JOIN users ON users.id = to_user_id
+         WHERE list_id = ? AND shopping_invites.created_at > ? ORDER BY shopping_invites.created_at, name_key`,
+      )
+      .all(listId, this.#oldestInvite());
+  }
+
+  #invitations({ id: userId }: User): { id: string; from: string; members: string[] }[] {
+    return this.#db
+      .prepare<[string, string], { id: string; list_id: string; from_user_id: string; name: string }>(
+        `SELECT shopping_invites.id, list_id, from_user_id, name FROM shopping_invites JOIN users ON users.id = from_user_id
+         WHERE to_user_id = ? AND shopping_invites.created_at > ? ORDER BY shopping_invites.created_at, name_key`,
+      )
+      .all(userId, this.#oldestInvite())
+      .map(({ id, list_id: listId, from_user_id: fromUserId, name }) => ({
+        id,
+        from: name,
+        members: membersOf(this.#db, listId)
+          .filter((member) => member.id !== fromUserId)
+          .map((member) => member.name),
+      }));
+  }
+
+  #forgetOldInvites(): void {
+    this.#db.prepare('DELETE FROM shopping_invites WHERE created_at <= ?').run(this.#oldestInvite());
+  }
+
+  readonly #oldestInvite = (): string => new Date(this.#now() - INVITED).toISOString();
 
   #iso(): string {
     return new Date(this.#now()).toISOString();
