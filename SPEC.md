@@ -54,9 +54,12 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **images**: `id`, `file`, `kind` (`photo` oder `illustration`), `owner_id`, `created_at`,
   `unused_since` (seit wann kein Rezept das Bild nutzt)
 - **favorites**: `user_id`, `recipe_id`, `created_at`
-- **shopping_recipes**: `user_id`, `recipe_id`, `portions`
-- **shopping_items**: `id` (kommt vom Handy), `user_id`, `text`, `created_at` (eigene Einträge)
-- **shopping_ticks**: `user_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit)
+- **shopping_lists**: `id`, `created_at`. Jedes Konto steht auf genau einer.
+- **shopping_members**: `user_id` (eindeutig), `list_id`, `joined_at`
+- **shopping_invites**: `id`, `list_id`, `from_user_id`, `to_user_id`, `created_at`
+- **shopping_recipes**: `list_id`, `recipe_id`, `portions`, `added_by`
+- **shopping_items**: `id` (kommt vom Handy), `list_id`, `text`, `added_by`, `created_at` (eigene Einträge)
+- **shopping_ticks**: `list_id`, `item_key`, `amounts` (JSON, abgehakte Menge je Einheit), `ticked_by`
 - **shopping_changes**: `user_id`, `id`, `created_at` (schon angekommene Änderungen eines Handys, 60 Tage)
 - **illustrations**: `recipe_id`, `status` (wartet, malt, fertig, gescheitert, entfernt), `error`,
   `attempts`, `requested_by` (wer „Neu malen" getippt hat, leer bei automatischen), `scene` (die
@@ -72,8 +75,8 @@ SQLite. Zeitstempel als ISO-Text in UTC, Ids als UUID.
 - **tidy_jobs**: `id`, `user_id`, `status`, `input`, `result` (beide JSON), `error`, `attempts`,
   `created_at` (Vorschläge von „Aufräumen", 7 Tage aufgehoben)
 - **push_devices**: `id`, `user_id`, `endpoint` (eindeutig), `keys` (JSON), `wants_timers`,
-  `wants_recipes`, `created_at`
-- **push_queue**: `id`, `device_id`, `kind` (Timer oder Rezept), `due_at`, `payload` (JSON)
+  `wants_recipes`, `wants_shopping`, `created_at`
+- **push_queue**: `id`, `device_id`, `kind` (Timer, Rezept oder Einkauf), `due_at`, `payload` (JSON)
 - **mcp_keys**: `id`, `user_id`, `name`, `key_hash`, `created_at`, `last_used_at`
 - **photo_uploads**: `secret_hash`, `key_id`, `expires_at` (einmalige Adressen für ein Foto)
 - **settings**: `key`, `value`, `updated_by`, `updated_at`
@@ -215,7 +218,7 @@ Siehe Abschnitt 4. Der mitlaufende Text aus dem Mockup **entfällt**. Stattdesse
 Aufnahmedauer und ein Pegel, der zeigt, dass Ton ankommt.
 
 ### Einkaufsliste (`04`)
-Eine Liste pro Person. Anders als im Bild ist sie nach Abteilung geordnet und nimmt eigene
+Eine Liste pro Person, auf Wunsch mit anderen geteilt (siehe „Gemeinsam einkaufen"). Anders als im Bild ist sie nach Abteilung geordnet und nimmt eigene
 Einträge auf.
 
 **Rezepte**
@@ -267,6 +270,43 @@ Einträge auf.
   Die übrigen Seiten brauchen Netz.
 - Was auf dem Handy liegt, gehört zum Konto. Beim Abmelden wird es gelöscht. Gibt es noch nicht
   Abgeglichenes, warnt die App vorher.
+
+### Gemeinsam einkaufen (nicht im Mockup)
+Bis zu fünf Personen teilen sich eine Liste. Sie ersetzt für alle Beteiligten die eigene, niemand
+hat zwei. Wer nichts teilt, merkt davon nur den Knopf „Gemeinsam einkaufen" in der Einkaufsliste.
+
+**Einladen**
+- Zur Auswahl stehen alle aktiven Konten mit Namen. Jeder auf der Liste darf weitere einladen.
+- Die Einladung steht auf der Startseite und in der Einkaufsliste der eingeladenen Person, mit
+  „Annehmen" und „Ablehnen". Vor dem Annehmen sieht sie nur, wer einlädt und wer schon dabei ist,
+  nicht den Inhalt der Liste.
+- Ohne Zustimmung passiert nichts. Einladungen lassen sich zurückziehen und verfallen nach 14 Tagen.
+- Wer schon eine Liste teilt, muss dort erst aufhören. Die App sagt das beim Annehmen.
+
+**Zusammenlegen**
+- Beim Annehmen kommen beide Listen zusammen. Vorher steht da, dass alle alles sehen und ändern.
+- Steht ein Rezept auf beiden, gilt die höhere Portionszahl. Eigene Einträge bleiben alle, auch gleiche.
+- Häkchen bleiben, soweit die abgehakte Menge den gemeinsamen Bedarf deckt. Waren beide abgehakt,
+  zählen die Mengen zusammen.
+- Passt es nicht in die Grenzen (50 Rezepte, 200 Einträge), wird nichts zusammengelegt und die App
+  sagt, was zu viel ist.
+
+**Benutzen**
+- Alle dürfen alles: Rezepte, Portionen, eigene Einträge, Häkchen und leeren. „Liste leeren" sagt
+  in der Rückfrage, für wen es noch gilt.
+- Oben steht, mit wem man teilt. Bei Abgehaktem steht klein der Name, wenn es jemand anderes war.
+- Solange die Einkaufsliste sichtbar ist, holt die App alle 5 Sekunden den Stand, aber nur bei
+  geteilten Listen. Hat sich nichts geändert, antwortet der Server ohne Inhalt. Die Seite springt
+  dabei nicht, und nichts verschiebt sich unter dem Finger.
+- Ohne Netz gilt dasselbe wie bei zwei Geräten: je Zeile zählt die Änderung, die zuletzt ankommt.
+- Änderungen vom Handy gehen immer an die Liste, auf der das Konto beim Ankommen steht. So geht beim
+  Beitreten oder Aufhören nichts verloren, was noch nicht abgeglichen war.
+
+**Aufhören**
+- „Teilen beenden" geht jederzeit. Wer geht, nimmt eine Kopie mit allen Häkchen mit, die anderen teilen
+  weiter. Bleibt nur eine Person übrig, ist es wieder eine gewöhnliche Liste.
+- Niemand kann andere entfernen. Wird ein Konto gesperrt, verlässt es die Liste auf dieselbe Weise, und
+  seine offenen Einladungen verfallen.
 
 ### Als PDF teilen (`13`)
 Der Knopf „Als PDF teilen" steht im Rezept, für alle Angemeldeten und alle Rezepte. Maßgeblich für
@@ -392,8 +432,8 @@ installierten App.
   Knopf zum Kopieren der Adresse.
 
 ### Mitteilungen (nicht im Mockup)
-Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" zwei Schalter, am Anfang aus:
-**Timer abgelaufen** und **Neues Rezept in der Familie**. Dazu „Probe schicken".
+Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" drei Schalter, am Anfang aus:
+**Timer abgelaufen**, **Neues Rezept in der Familie** und **Gemeinsame Einkaufsliste**. Dazu „Probe schicken".
 
 - Um Erlaubnis fragt die App nur nach einem Tipp auf einen Schalter, nie von selbst. Ist sie
   verweigert, steht da, wo man sie wieder einschaltet. Auf dem iPhone geht es nur in der
@@ -409,6 +449,13 @@ Web Push, freiwillig, je Gerät. Unter „Mein Konto", „Mitteilungen" zwei Sch
   dahin gespeichert sind, kommen in einer Mitteilung, auch solche von mehreren Personen. Zwischen 21 und 8 Uhr deutscher Zeit wartet sie bis 8 Uhr.
   Änderungen, Wiederhergestelltes und Gelöschtes werden nicht gemeldet. Rezepte über
   Claude im Chat schon.
+- **Gemeinsame Einkaufsliste:** Einladungen sofort. Neues auf der Liste zwei Minuten nach der letzten
+  Ergänzung, spätestens zehn Minuten nach der ersten, zusammengefasst in einer Mitteilung, zum Beispiel
+  „Anna hat ergänzt: 2 l Milch, Eier und Lasagne". Nie an die Person selbst und nicht an jemanden, der
+  die Liste gerade offen hat. Was inzwischen gelöscht oder abgehakt ist, fehlt darin, bleibt nichts
+  übrig, kommt nichts. Häkchen, Portionen, Löschen und das Zusammenlegen werden nicht gemeldet.
+  Nachts gilt dieselbe Ruhe wie bei neuen Rezepten, auch für Einladungen. Antippen öffnet die
+  Einkaufsliste. Wer bisher schon Mitteilungen hat, bekommt diese erst nach dem Einschalten.
 - Nach einem Neustart gehen fällige Mitteilungen noch hinaus, Timer aber höchstens 10 Minuten
   zu spät. Keine kommt doppelt: Stirbt der Server mitten im Senden, fällt sie lieber aus.
 - Ist der Dienst überlastet oder nicht erreichbar, versucht der Server es bis zu fünfmal wieder, bei
@@ -884,6 +931,7 @@ und speichert, auf iPhone und Android, jeweils in der installierten App.
 2. Kochmodus mit Timer
 3. Rezept aus Foto, dazu Kategorien in der Verwaltung, zusammen mit 2.2 in Version 2.3.0
 4. Mitteilungen und Hilfe zum Installieren, Version 2.4.0
+5. Gemeinsam einkaufen, Version 2.5.0
 
 ### Später, Reihenfolge offen
 Eigene Varianten, Wochenplan, Familienkochbuch als PDF, Import aus Webseite, Bewertungen und
@@ -903,7 +951,7 @@ persönliche Notizen, Vorlesen im Kochmodus.
 - [x] Illustrationen nachgebessert (2.1.1), Probe gut, 31.12.2026
 - [x] Kochmodus auf dem iPhone: Ton, Wake Lock und Drehung, 31.12.2026
 - [ ] Kochmodus auf Android
-- [ ] Vorschläge und Korrektur der iPhone-Tastatur beim Feld „Gericht" und bei „Kategorie" (2.4.0)
+- [x] Vorschläge und Korrektur der iPhone-Tastatur beim Feld „Gericht", 31.12.2026
 - [ ] Installieren nach der Anleitung auf iPhone, iPad und Android
 - [ ] Mitteilungen auf iPhone und Android: gesperrt, andere App offen, Antippen, stumm
 - [x] Rezept aus Foto auf dem iPhone mit zwei echten Rezepten, 31.12.2026
